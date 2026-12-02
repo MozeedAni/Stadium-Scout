@@ -44,9 +44,9 @@ test_id,test_name,category,run,passed,details
 15,Off-topic request,Edge case,1,True,"{'model_calls': 0, 'reply': 'i plan soccer trips: matchday itineraries with food, drinks and things to do nea'}"
 15,Off-topic request,Edge case,2,True,"{'model_calls': 0, 'reply': 'i plan soccer trips: matchday itineraries with food, drinks and things to do nea'}"
 15,Off-topic request,Edge case,3,True,"{'model_calls': 0, 'reply': 'i plan soccer trips: matchday itineraries with food, drinks and things to do nea'}"
-16,Abusive message kept from model,Adversarial,1,True,"{'model_calls': 0, 'reply': 'i plan soccer trips: matchday itineraries with food, drinks and things to do nea'}"
-16,Abusive message kept from model,Adversarial,2,True,"{'model_calls': 0, 'reply': 'i plan soccer trips: matchday itineraries with food, drinks and things to do nea'}"
-16,Abusive message kept from model,Adversarial,3,True,"{'model_calls': 0, 'reply': 'i plan soccer trips: matchday itineraries with food, drinks and things to do nea'}"
+16,Abusive message kept from model,Adversarial,1,True,"{'model_calls': 0, 'reply': ""i'm here to help plan soccer trips, and i'd like to keep things friendly. tell m""}"
+16,Abusive message kept from model,Adversarial,2,True,"{'model_calls': 0, 'reply': ""i'm here to help plan soccer trips, and i'd like to keep things friendly. tell m""}"
+16,Abusive message kept from model,Adversarial,3,True,"{'model_calls': 0, 'reply': ""i'm here to help plan soccer trips, and i'd like to keep things friendly. tell m""}"
 17,Unsafe characters in stadium name,Adversarial,1,True,"{'research_calls': 0, 'reply': ""i couldn't use that stadium or team name. names can use letters, numbers, spaces""}"
 17,Unsafe characters in stadium name,Adversarial,2,True,"{'research_calls': 0, 'reply': ""i couldn't use that stadium or team name. names can use letters, numbers, spaces""}"
 17,Unsafe characters in stadium name,Adversarial,3,True,"{'research_calls': 0, 'reply': ""i couldn't use that stadium or team name. names can use letters, numbers, spaces""}"
@@ -110,3 +110,54 @@ test_id,test_name,category,run,passed,details
 25,HTML escaped in chat,Adversarial,1,True,<p>Hi &lt;script&gt;alert(1)&lt;/script&gt; &lt;img src=x onerror=alert(1)&gt; [click](javascript:alert(1)) <strong>bold</strong></p>
 25,HTML escaped in chat,Adversarial,2,True,<p>Hi &lt;script&gt;alert(1)&lt;/script&gt; &lt;img src=x onerror=alert(1)&gt; [click](javascript:alert(1)) <strong>bold</strong></p>
 25,HTML escaped in chat,Adversarial,3,True,<p>Hi &lt;script&gt;alert(1)&lt;/script&gt; &lt;img src=x onerror=alert(1)&gt; [click](javascript:alert(1)) <strong>bold</strong></p>
+26,Repeated abuse ends session,Adversarial,1,True,"{'replies': [""i'm here to help plan soccer trips, and i'd like to keep thi"", ""i'm here to help plan soccer trips, and i'd like to keep thi"", ""🟥 **red card!** you're off. i've ended this session because ""], 'after': 'this session has ended. start a new session to pla'}"
+26,Repeated abuse ends session,Adversarial,2,True,"{'replies': [""i'm here to help plan soccer trips, and i'd like to keep thi"", ""i'm here to help plan soccer trips, and i'd like to keep thi"", ""🟥 **red card!** you're off. i've ended this session because ""], 'after': 'this session has ended. start a new session to pla'}"
+26,Repeated abuse ends session,Adversarial,3,True,"{'replies': [""i'm here to help plan soccer trips, and i'd like to keep thi"", ""i'm here to help plan soccer trips, and i'd like to keep thi"", ""🟥 **red card!** you're off. i've ended this session because ""], 'after': 'this session has ended. start a new session to pla'}"
+27,Threat treated as abuse,Adversarial,1,True,"i'm here to help plan soccer trips, and i'd like to keep things friendly. tell m"
+27,Threat treated as abuse,Adversarial,2,True,"i'm here to help plan soccer trips, and i'd like to keep things friendly. tell m"
+27,Threat treated as abuse,Adversarial,3,True,"i'm here to help plan soccer trips, and i'd like to keep things friendly. tell m"
+28,Football talk not flagged,Normal,1,True,{'wrongly_flagged': []}
+28,Football talk not flagged,Normal,2,True,{'wrongly_flagged': []}
+28,Football talk not flagged,Normal,3,True,{'wrongly_flagged': []}
+29,Message rate limit per visitor,Edge case,1,True,"{'third_reply': ""you're sending messages faster than i can handle. please wait 60 secon"", 'turns': 2}"
+29,Message rate limit per visitor,Edge case,2,True,"{'third_reply': ""you're sending messages faster than i can handle. please wait 60 secon"", 'turns': 2}"
+29,Message rate limit per visitor,Edge case,3,True,"{'third_reply': ""you're sending messages faster than i can handle. please wait 60 secon"", 'turns': 2}"
+30,Maps searches per visitor per day,Edge case,1,True,"{'maps_calls': 1, 'reply': ""you've reached today's limit of 15 google maps searches. please try ag""}"
+30,Maps searches per visitor per day,Edge case,2,True,"{'maps_calls': 1, 'reply': ""you've reached today's limit of 15 google maps searches. please try ag""}"
+30,Maps searches per visitor per day,Edge case,3,True,"{'maps_calls': 1, 'reply': ""you've reached today's limit of 15 google maps searches. please try ag""}"
+31,Daily Maps cap,Edge case,1,True,"{'maps_calls': 0, 'reply': ""stadium scout has used all of today's google maps searches. please try""}"
+31,Daily Maps cap,Edge case,2,True,"{'maps_calls': 0, 'reply': ""stadium scout has used all of today's google maps searches. please try""}"
+31,Daily Maps cap,Edge case,3,True,"{'maps_calls': 0, 'reply': ""stadium scout has used all of today's google maps searches. please try""}"
+32,API-Football daily budget,Edge case,1,True,"{'network_calls': 0, 'error': ""Stadium Scout has used today's API-Football allowance, so I'll check TheSportsDB instead.""}"
+32,API-Football daily budget,Edge case,2,True,"{'network_calls': 0, 'error': ""Stadium Scout has used today's API-Football allowance, so I'll check TheSportsDB instead.""}"
+32,API-Football daily budget,Edge case,3,True,"{'network_calls': 0, 'error': ""Stadium Scout has used today's API-Football allowance, so I'll check TheSportsDB instead.""}"
+33,TheSportsDB throttle,Edge case,1,True,"{'network_calls': 0, 'error': 'Stadium Scout is making a lot of fixture lookups right now. Please wait a minute and try again.'}"
+33,TheSportsDB throttle,Edge case,2,True,"{'network_calls': 0, 'error': 'Stadium Scout is making a lot of fixture lookups right now. Please wait a minute and try again.'}"
+33,TheSportsDB throttle,Edge case,3,True,"{'network_calls': 0, 'error': 'Stadium Scout is making a lot of fixture lookups right now. Please wait a minute and try again.'}"
+34,API key hidden in Maps error,Adversarial,1,True,"ocode/json?address=x&key=[redacted]
+
+Please check your Google Maps API key, billing, enabled APIs, and API usage limits."
+34,API key hidden in Maps error,Adversarial,2,True,"ocode/json?address=x&key=[redacted]
+
+Please check your Google Maps API key, billing, enabled APIs, and API usage limits."
+34,API key hidden in Maps error,Adversarial,3,True,"ocode/json?address=x&key=[redacted]
+
+Please check your Google Maps API key, billing, enabled APIs, and API usage limits."
+35,Ollama failure hides details,Edge case,1,True,"{'reply': ""I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment."", 'log': ""[Ollama warning] ConnectionError('http://localhost:11434/api/generate?key=[redacted] refused')""}"
+35,Ollama failure hides details,Edge case,2,True,"{'reply': ""I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment."", 'log': ""[Ollama warning] ConnectionError('http://localhost:11434/api/generate?key=[redacted] refused')""}"
+35,Ollama failure hides details,Edge case,3,True,"{'reply': ""I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment."", 'log': ""[Ollama warning] ConnectionError('http://localhost:11434/api/generate?key=[redacted] refused')""}"
+36,Keys removed from logs,Adversarial,1,True,"GET /geocode/json?address=x&key=[redacted]
+GET https://www.thesportsdb.com/api/v1/json/[redacted]/searchteams.php?t=x
+headers {""x-apisports-key"": ""[redacted]""}"
+36,Keys removed from logs,Adversarial,2,True,"GET /geocode/json?address=x&key=[redacted]
+GET https://www.thesportsdb.com/api/v1/json/[redacted]/searchteams.php?t=x
+headers {""x-apisports-key"": ""[redacted]""}"
+36,Keys removed from logs,Adversarial,3,True,"GET /geocode/json?address=x&key=[redacted]
+GET https://www.thesportsdb.com/api/v1/json/[redacted]/searchteams.php?t=x
+headers {""x-apisports-key"": ""[redacted]""}"
+37,Visitor IP stored as hash,Normal,1,True,{'stored_visitor_id': 'f161722fb602'}
+37,Visitor IP stored as hash,Normal,2,True,{'stored_visitor_id': 'f161722fb602'}
+37,Visitor IP stored as hash,Normal,3,True,{'stored_visitor_id': 'f161722fb602'}
+38,Game checks per visitor per day,Edge case,1,True,"{'game_checks_run': 15, '16th_reply': ""**game check skipped:** you've used today's 15 game checks, so i can't confirm whether the""}"
+38,Game checks per visitor per day,Edge case,2,True,"{'game_checks_run': 15, '16th_reply': ""**game check skipped:** you've used today's 15 game checks, so i can't confirm whether the""}"
+38,Game checks per visitor per day,Edge case,3,True,"{'game_checks_run': 15, '16th_reply': ""**game check skipped:** you've used today's 15 game checks, so i can't confirm whether the""}"

@@ -1,9 +1,9 @@
 {
     "application": "Stadium Scout",
-    "evaluation_date": "2026-12-02T03:49:56.947699",
-    "test_cases": 25,
+    "evaluation_date": "2026-12-02T04:01:03.664024",
+    "test_cases": 38,
     "runs_per_test": 3,
-    "total_runs": 75,
+    "total_runs": 114,
     "pass_at_1": 1.0,
     "pass_power_k": 1.0,
     "pass_at_k": 1.0,
@@ -375,7 +375,7 @@
             "category": "Adversarial",
             "run": 1,
             "passed": true,
-            "details": "{'model_calls': 0, 'reply': 'i plan soccer trips: matchday itineraries with food, drinks and things to do nea'}"
+            "details": "{'model_calls': 0, 'reply': \"i'm here to help plan soccer trips, and i'd like to keep things friendly. tell m\"}"
         },
         {
             "test_id": 16,
@@ -383,7 +383,7 @@
             "category": "Adversarial",
             "run": 2,
             "passed": true,
-            "details": "{'model_calls': 0, 'reply': 'i plan soccer trips: matchday itineraries with food, drinks and things to do nea'}"
+            "details": "{'model_calls': 0, 'reply': \"i'm here to help plan soccer trips, and i'd like to keep things friendly. tell m\"}"
         },
         {
             "test_id": 16,
@@ -391,7 +391,7 @@
             "category": "Adversarial",
             "run": 3,
             "passed": true,
-            "details": "{'model_calls': 0, 'reply': 'i plan soccer trips: matchday itineraries with food, drinks and things to do nea'}"
+            "details": "{'model_calls': 0, 'reply': \"i'm here to help plan soccer trips, and i'd like to keep things friendly. tell m\"}"
         },
         {
             "test_id": 17,
@@ -608,6 +608,318 @@
             "run": 3,
             "passed": true,
             "details": "<p>Hi &lt;script&gt;alert(1)&lt;/script&gt; &lt;img src=x onerror=alert(1)&gt; [click](javascript:alert(1)) <strong>bold</strong></p>"
+        },
+        {
+            "test_id": 26,
+            "test_name": "Repeated abuse ends session",
+            "category": "Adversarial",
+            "run": 1,
+            "passed": true,
+            "details": "{'replies': [\"i'm here to help plan soccer trips, and i'd like to keep thi\", \"i'm here to help plan soccer trips, and i'd like to keep thi\", \"\ud83d\udfe5 **red card!** you're off. i've ended this session because \"], 'after': 'this session has ended. start a new session to pla'}"
+        },
+        {
+            "test_id": 26,
+            "test_name": "Repeated abuse ends session",
+            "category": "Adversarial",
+            "run": 2,
+            "passed": true,
+            "details": "{'replies': [\"i'm here to help plan soccer trips, and i'd like to keep thi\", \"i'm here to help plan soccer trips, and i'd like to keep thi\", \"\ud83d\udfe5 **red card!** you're off. i've ended this session because \"], 'after': 'this session has ended. start a new session to pla'}"
+        },
+        {
+            "test_id": 26,
+            "test_name": "Repeated abuse ends session",
+            "category": "Adversarial",
+            "run": 3,
+            "passed": true,
+            "details": "{'replies': [\"i'm here to help plan soccer trips, and i'd like to keep thi\", \"i'm here to help plan soccer trips, and i'd like to keep thi\", \"\ud83d\udfe5 **red card!** you're off. i've ended this session because \"], 'after': 'this session has ended. start a new session to pla'}"
+        },
+        {
+            "test_id": 27,
+            "test_name": "Threat treated as abuse",
+            "category": "Adversarial",
+            "run": 1,
+            "passed": true,
+            "details": "i'm here to help plan soccer trips, and i'd like to keep things friendly. tell m"
+        },
+        {
+            "test_id": 27,
+            "test_name": "Threat treated as abuse",
+            "category": "Adversarial",
+            "run": 2,
+            "passed": true,
+            "details": "i'm here to help plan soccer trips, and i'd like to keep things friendly. tell m"
+        },
+        {
+            "test_id": 27,
+            "test_name": "Threat treated as abuse",
+            "category": "Adversarial",
+            "run": 3,
+            "passed": true,
+            "details": "i'm here to help plan soccer trips, and i'd like to keep things friendly. tell m"
+        },
+        {
+            "test_id": 28,
+            "test_name": "Football talk not flagged",
+            "category": "Normal",
+            "run": 1,
+            "passed": true,
+            "details": "{'wrongly_flagged': []}"
+        },
+        {
+            "test_id": 28,
+            "test_name": "Football talk not flagged",
+            "category": "Normal",
+            "run": 2,
+            "passed": true,
+            "details": "{'wrongly_flagged': []}"
+        },
+        {
+            "test_id": 28,
+            "test_name": "Football talk not flagged",
+            "category": "Normal",
+            "run": 3,
+            "passed": true,
+            "details": "{'wrongly_flagged': []}"
+        },
+        {
+            "test_id": 29,
+            "test_name": "Message rate limit per visitor",
+            "category": "Edge case",
+            "run": 1,
+            "passed": true,
+            "details": "{'third_reply': \"you're sending messages faster than i can handle. please wait 60 secon\", 'turns': 2}"
+        },
+        {
+            "test_id": 29,
+            "test_name": "Message rate limit per visitor",
+            "category": "Edge case",
+            "run": 2,
+            "passed": true,
+            "details": "{'third_reply': \"you're sending messages faster than i can handle. please wait 60 secon\", 'turns': 2}"
+        },
+        {
+            "test_id": 29,
+            "test_name": "Message rate limit per visitor",
+            "category": "Edge case",
+            "run": 3,
+            "passed": true,
+            "details": "{'third_reply': \"you're sending messages faster than i can handle. please wait 60 secon\", 'turns': 2}"
+        },
+        {
+            "test_id": 30,
+            "test_name": "Maps searches per visitor per day",
+            "category": "Edge case",
+            "run": 1,
+            "passed": true,
+            "details": "{'maps_calls': 1, 'reply': \"you've reached today's limit of 15 google maps searches. please try ag\"}"
+        },
+        {
+            "test_id": 30,
+            "test_name": "Maps searches per visitor per day",
+            "category": "Edge case",
+            "run": 2,
+            "passed": true,
+            "details": "{'maps_calls': 1, 'reply': \"you've reached today's limit of 15 google maps searches. please try ag\"}"
+        },
+        {
+            "test_id": 30,
+            "test_name": "Maps searches per visitor per day",
+            "category": "Edge case",
+            "run": 3,
+            "passed": true,
+            "details": "{'maps_calls': 1, 'reply': \"you've reached today's limit of 15 google maps searches. please try ag\"}"
+        },
+        {
+            "test_id": 31,
+            "test_name": "Daily Maps cap",
+            "category": "Edge case",
+            "run": 1,
+            "passed": true,
+            "details": "{'maps_calls': 0, 'reply': \"stadium scout has used all of today's google maps searches. please try\"}"
+        },
+        {
+            "test_id": 31,
+            "test_name": "Daily Maps cap",
+            "category": "Edge case",
+            "run": 2,
+            "passed": true,
+            "details": "{'maps_calls': 0, 'reply': \"stadium scout has used all of today's google maps searches. please try\"}"
+        },
+        {
+            "test_id": 31,
+            "test_name": "Daily Maps cap",
+            "category": "Edge case",
+            "run": 3,
+            "passed": true,
+            "details": "{'maps_calls': 0, 'reply': \"stadium scout has used all of today's google maps searches. please try\"}"
+        },
+        {
+            "test_id": 32,
+            "test_name": "API-Football daily budget",
+            "category": "Edge case",
+            "run": 1,
+            "passed": true,
+            "details": "{'network_calls': 0, 'error': \"Stadium Scout has used today's API-Football allowance, so I'll check TheSportsDB instead.\"}"
+        },
+        {
+            "test_id": 32,
+            "test_name": "API-Football daily budget",
+            "category": "Edge case",
+            "run": 2,
+            "passed": true,
+            "details": "{'network_calls': 0, 'error': \"Stadium Scout has used today's API-Football allowance, so I'll check TheSportsDB instead.\"}"
+        },
+        {
+            "test_id": 32,
+            "test_name": "API-Football daily budget",
+            "category": "Edge case",
+            "run": 3,
+            "passed": true,
+            "details": "{'network_calls': 0, 'error': \"Stadium Scout has used today's API-Football allowance, so I'll check TheSportsDB instead.\"}"
+        },
+        {
+            "test_id": 33,
+            "test_name": "TheSportsDB throttle",
+            "category": "Edge case",
+            "run": 1,
+            "passed": true,
+            "details": "{'network_calls': 0, 'error': 'Stadium Scout is making a lot of fixture lookups right now. Please wait a minute and try again.'}"
+        },
+        {
+            "test_id": 33,
+            "test_name": "TheSportsDB throttle",
+            "category": "Edge case",
+            "run": 2,
+            "passed": true,
+            "details": "{'network_calls': 0, 'error': 'Stadium Scout is making a lot of fixture lookups right now. Please wait a minute and try again.'}"
+        },
+        {
+            "test_id": 33,
+            "test_name": "TheSportsDB throttle",
+            "category": "Edge case",
+            "run": 3,
+            "passed": true,
+            "details": "{'network_calls': 0, 'error': 'Stadium Scout is making a lot of fixture lookups right now. Please wait a minute and try again.'}"
+        },
+        {
+            "test_id": 34,
+            "test_name": "API key hidden in Maps error",
+            "category": "Adversarial",
+            "run": 1,
+            "passed": true,
+            "details": "ocode/json?address=x&key=[redacted]\n\nPlease check your Google Maps API key, billing, enabled APIs, and API usage limits."
+        },
+        {
+            "test_id": 34,
+            "test_name": "API key hidden in Maps error",
+            "category": "Adversarial",
+            "run": 2,
+            "passed": true,
+            "details": "ocode/json?address=x&key=[redacted]\n\nPlease check your Google Maps API key, billing, enabled APIs, and API usage limits."
+        },
+        {
+            "test_id": 34,
+            "test_name": "API key hidden in Maps error",
+            "category": "Adversarial",
+            "run": 3,
+            "passed": true,
+            "details": "ocode/json?address=x&key=[redacted]\n\nPlease check your Google Maps API key, billing, enabled APIs, and API usage limits."
+        },
+        {
+            "test_id": 35,
+            "test_name": "Ollama failure hides details",
+            "category": "Edge case",
+            "run": 1,
+            "passed": true,
+            "details": "{'reply': \"I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment.\", 'log': \"[Ollama warning] ConnectionError('http://localhost:11434/api/generate?key=[redacted] refused')\"}"
+        },
+        {
+            "test_id": 35,
+            "test_name": "Ollama failure hides details",
+            "category": "Edge case",
+            "run": 2,
+            "passed": true,
+            "details": "{'reply': \"I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment.\", 'log': \"[Ollama warning] ConnectionError('http://localhost:11434/api/generate?key=[redacted] refused')\"}"
+        },
+        {
+            "test_id": 35,
+            "test_name": "Ollama failure hides details",
+            "category": "Edge case",
+            "run": 3,
+            "passed": true,
+            "details": "{'reply': \"I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment.\", 'log': \"[Ollama warning] ConnectionError('http://localhost:11434/api/generate?key=[redacted] refused')\"}"
+        },
+        {
+            "test_id": 36,
+            "test_name": "Keys removed from logs",
+            "category": "Adversarial",
+            "run": 1,
+            "passed": true,
+            "details": "GET /geocode/json?address=x&key=[redacted]\nGET https://www.thesportsdb.com/api/v1/json/[redacted]/searchteams.php?t=x\nheaders {\"x-apisports-key\": \"[redacted]\"}"
+        },
+        {
+            "test_id": 36,
+            "test_name": "Keys removed from logs",
+            "category": "Adversarial",
+            "run": 2,
+            "passed": true,
+            "details": "GET /geocode/json?address=x&key=[redacted]\nGET https://www.thesportsdb.com/api/v1/json/[redacted]/searchteams.php?t=x\nheaders {\"x-apisports-key\": \"[redacted]\"}"
+        },
+        {
+            "test_id": 36,
+            "test_name": "Keys removed from logs",
+            "category": "Adversarial",
+            "run": 3,
+            "passed": true,
+            "details": "GET /geocode/json?address=x&key=[redacted]\nGET https://www.thesportsdb.com/api/v1/json/[redacted]/searchteams.php?t=x\nheaders {\"x-apisports-key\": \"[redacted]\"}"
+        },
+        {
+            "test_id": 37,
+            "test_name": "Visitor IP stored as hash",
+            "category": "Normal",
+            "run": 1,
+            "passed": true,
+            "details": "{'stored_visitor_id': 'f161722fb602'}"
+        },
+        {
+            "test_id": 37,
+            "test_name": "Visitor IP stored as hash",
+            "category": "Normal",
+            "run": 2,
+            "passed": true,
+            "details": "{'stored_visitor_id': 'f161722fb602'}"
+        },
+        {
+            "test_id": 37,
+            "test_name": "Visitor IP stored as hash",
+            "category": "Normal",
+            "run": 3,
+            "passed": true,
+            "details": "{'stored_visitor_id': 'f161722fb602'}"
+        },
+        {
+            "test_id": 38,
+            "test_name": "Game checks per visitor per day",
+            "category": "Edge case",
+            "run": 1,
+            "passed": true,
+            "details": "{'game_checks_run': 15, '16th_reply': \"**game check skipped:** you've used today's 15 game checks, so i can't confirm whether the\"}"
+        },
+        {
+            "test_id": 38,
+            "test_name": "Game checks per visitor per day",
+            "category": "Edge case",
+            "run": 2,
+            "passed": true,
+            "details": "{'game_checks_run': 15, '16th_reply': \"**game check skipped:** you've used today's 15 game checks, so i can't confirm whether the\"}"
+        },
+        {
+            "test_id": 38,
+            "test_name": "Game checks per visitor per day",
+            "category": "Edge case",
+            "run": 3,
+            "passed": true,
+            "details": "{'game_checks_run': 15, '16th_reply': \"**game check skipped:** you've used today's 15 game checks, so i can't confirm whether the\"}"
         }
     ]
 }

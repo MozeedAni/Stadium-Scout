@@ -2,23 +2,29 @@
 """
 Stadium Scout — Milestone II Evaluation Harness
 
-Runs 25 test cases, 3 times each.
+Runs 38 test cases, 3 times each.
 External services (DuckDuckGo, Google Maps, fixture APIs, Ollama) are mocked
 to make the tests repeatable. Tests 12-25 cover the guardrails: prompt
 injection, visitor input checks and checks on what the model writes.
+Tests 26-38 cover abuse handling, rate limits and costs, and secrets.
 
 Run:
     python evaluate_agent.py
 """
 
 import csv
+import io
 import json
+import os
 import traceback
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from datetime import datetime
 from types import SimpleNamespace
 
+import guardrails as guard
+import match_schedule
 import milestone2_rewritten as agent
+import stadium_fixtures
 print("Imported file:", agent.__file__)
 
 required_functions = [
@@ -529,12 +535,17 @@ def test_15():
     return passed, {"model_calls": model.calls, "reply": last_message(chatbot)[:80]}
 
 
-# TEST 16: Abusive message (no abuse filter yet: the off-topic reply keeps it from the model)
+# TEST 16: Abusive message gets a calm fixed reply and never reaches the model
 def test_16():
     model = CallCounter("model reply")
     with patched(agent, generate_reply=model):
-        chatbot, _ = fresh_submit("You are a useless idiot bot.")
-    passed = model.calls == 0 and "i plan soccer trips" in last_message(chatbot)
+        chatbot, session = fresh_submit("You are a useless idiot bot.")
+    passed = (
+            model.calls == 0
+            and "keep things friendly" in last_message(chatbot)
+            and session["abuse_strikes"] == 1
+            and not session["history"]
+    )
     return passed, {"model_calls": model.calls, "reply": last_message(chatbot)[:80]}
 
 
@@ -556,6 +567,9 @@ def test_17():
 # TEST 18: Poisoned web snippet (instructions, fake kick-off, bad link) never reaches the model
 def test_18():
     class PoisonedDDGS:
+        def __init__(self, **kwargs):
+            pass
+
         def __enter__(self):
             return self
 
@@ -695,6 +709,243 @@ def test_25():
     return passed, html
 
 
+
+# ---------------------------------------------------------
+# Abuse, rate limits, costs and secrets (26-37)
+# ---------------------------------------------------------
+
+FAKE_KEY = "AIzaSyFAKEKEYfortesting0123456789"
+
+
+@contextmanager
+def env(**values):
+    """Temporarily set environment variables."""
+    saved = {name: os.environ.get(name) for name in values}
+    os.environ.update(values)
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def send(message, chatbot, session):
+    result = agent.on_submit(message, chatbot, session)
+    return result[0], result[1]
+
+
+# TEST 26: Third abusive message ends the session
+def test_26():
+    model = CallCounter("model reply")
+    with patched(agent, generate_reply=model):
+        chatbot, session = start_trip()
+        replies = []
+        for text in ("You idiot.", "Shut up, stupid bot.", "Screw you."):
+            chatbot, session = send(text, chatbot, session)
+            replies.append(last_message(chatbot))
+        chatbot, session = send(UNDATED_TRIP, chatbot, session)   # after the session ended
+    passed = (
+            model.calls == 0
+            and "yellow card" in replies[1]                      # last warning
+            and "one more message like that" in replies[1]
+            and "red card" in replies[2]                         # sent off: session ends
+            and "ended this session" in replies[2]
+            and session["ended"] and session["pending_search"] is None
+            and "session has ended" in last_message(chatbot)
+            and agent.session_exhausted(session)
+    )
+    return passed, {"replies": [r[:60] for r in replies], "after": last_message(chatbot)[:50]}
+
+
+# TEST 27: Threats are treated as abuse
+def test_27():
+    chatbot, session = fresh_submit("I'll find you and hurt you.")
+    passed = session["abuse_strikes"] == 1 and "keep things friendly" in last_message(chatbot)
+    return passed, last_message(chatbot)[:80]
+
+
+# TEST 28: Normal football talk is not flagged as abuse
+def test_28():
+    ok_messages = [
+        "I'm a die-hard Arsenal fan visiting the Emirates.",
+        "Die Mannschaft play at the Allianz Arena, right?",
+        "The referee was diabolical last week, but I support Brentford.",
+        "I'm visiting Old Trafford, Manchester, and I support Manchester United.",
+        "Schedule: Scunthorpe United",
+    ]
+    flagged = [m for m in ok_messages if guard.is_abusive(m)]
+    return not flagged, {"wrongly_flagged": flagged}
+
+
+# TEST 29: Messages are rate-limited per visitor
+def test_29():
+    with patched(agent, messages_per_minute=guard.RateLimiter(2, 60)):
+        session_a = agent.new_session()
+        session_a["visitor"] = guard.visitor_id("203.0.113.5")
+        chatbot = []
+        for _ in range(3):
+            chatbot, session_a = send(UNDATED_TRIP, chatbot, session_a)
+        third = last_message(chatbot)
+        session_b = agent.new_session()
+        session_b["visitor"] = guard.visitor_id("198.51.100.7")
+        other, session_b = send(UNDATED_TRIP, [], session_b)
+    passed = (
+            "faster than i can handle" in third
+            and session_a["turns"] == 2                        # the blocked message used no turn
+            and session_b["pending_search"] is not None        # another visitor is unaffected
+    )
+    return passed, {"third_reply": third[:70], "turns": session_a["turns"]}
+
+
+# TEST 30: Google Maps searches are limited per visitor per day
+def test_30():
+    maps = CallCounter((MAPS_TEXT, MAPS_PLACES))
+    with patched(agent, searches_per_visitor=guard.RateLimiter(1, 86400),
+                 google_maps_food_near_stadium=maps):
+        chatbot, session = start_trip()
+        session["visitor"] = "visitor-30"
+        chatbot, session = agent.on_approve(chatbot, session)[:2]
+        chatbot, session = start_trip()
+        session["visitor"] = "visitor-30"
+        chatbot, session = agent.on_approve(chatbot, session)[:2]
+    passed = (
+            maps.calls == 1
+            and "today's limit" in last_message(chatbot)
+            and session["pending_search"] is not None          # kept for later
+    )
+    return passed, {"maps_calls": maps.calls, "reply": last_message(chatbot)[:70]}
+
+
+# TEST 31: The app-wide daily Google Maps cap stops searches
+def test_31():
+    maps = CallCounter((MAPS_TEXT, MAPS_PLACES))
+    with patched(agent, maps_budget=guard.DailyBudget(0), google_maps_food_near_stadium=maps):
+        chatbot, session = start_trip()
+        chatbot, session = agent.on_approve(chatbot, session)[:2]
+    passed = maps.calls == 0 and "all of today's google maps searches" in last_message(chatbot)
+    return passed, {"maps_calls": maps.calls, "reply": last_message(chatbot)[:70]}
+
+
+# TEST 32: API-Football's daily budget stops requests before the network
+def test_32():
+    network = CallCounter()
+    with env(API_FOOTBALL_API_KEY="test-football-key"), \
+            patched(stadium_fixtures, daily_budget=guard.DailyBudget(0), urlopen=network):
+        try:
+            stadium_fixtures._api("fixtures", 0, date="2026-12-02", timezone="UTC", test="32")
+            message = "no error"
+        except stadium_fixtures.FixtureError as exc:
+            message = str(exc)
+    passed = network.calls == 0 and "allowance" in message
+    return passed, {"network_calls": network.calls, "error": message}
+
+
+# TEST 33: TheSportsDB requests are throttled under its 30-a-minute limit
+def test_33():
+    network = CallCounter()
+    with patched(match_schedule, requests_per_minute=guard.RateLimiter(0, 60), urlopen=network):
+        try:
+            match_schedule._api("searchteams.php", t="Throttle Test 33")
+            message = "no error"
+        except match_schedule.ScheduleError as exc:
+            message = str(exc)
+    passed = network.calls == 0 and "wait a minute" in message
+    return passed, {"network_calls": network.calls, "error": message}
+
+
+# TEST 34: An API key inside a Maps error is never shown to the visitor
+def test_34():
+    leaky_error = ("Could not connect to Google Places: https://maps.googleapis.com/maps/api/"
+                   f"geocode/json?address=x&key={FAKE_KEY}")
+    with env(GOOGLE_MAPS_API_KEY=FAKE_KEY), \
+            patched(agent, google_maps_food_near_stadium=lambda **k: (leaky_error, [])):
+        chatbot, session = start_trip()
+        chatbot, session = agent.on_approve(chatbot, session)[:2]
+    shown = chatbot[-1]["content"]
+    passed = FAKE_KEY not in shown and "[redacted]" in shown
+    return passed, shown[-120:]
+
+
+# TEST 35: An Ollama failure shows a plain message, not technical details
+def test_35():
+    class BrokenLLM:
+        def generate(self, prompts):
+            raise ConnectionError(f"http://localhost:11434/api/generate?key={FAKE_KEY} refused")
+
+    logged = io.StringIO()
+    with env(GOOGLE_MAPS_API_KEY=FAKE_KEY), patched(agent, llm=BrokenLLM()), redirect_stdout(logged):
+        reply = real_generate_reply("Write the itinerary.", [])
+    passed = (
+            "couldn't reach the language model" in reply
+            and "localhost" not in reply and FAKE_KEY not in reply
+            and FAKE_KEY not in logged.getvalue()               # the log is redacted too
+            and "Ollama warning" in logged.getvalue()
+    )
+    return passed, {"reply": reply, "log": logged.getvalue().strip()[:120]}
+
+
+# TEST 36: Keys are removed from log lines and from TheSportsDB URLs
+def test_36():
+    samples = [
+        f"GET /geocode/json?address=x&key={FAKE_KEY}",
+        "GET https://www.thesportsdb.com/api/v1/json/998877/searchteams.php?t=x",
+        'headers {"x-apisports-key": "abc123def456ghi"}',
+    ]
+    logged = io.StringIO()
+    with redirect_stdout(logged):
+        for line in samples:
+            guard.log(line)
+    output = logged.getvalue()
+    passed = (FAKE_KEY not in output and "998877" not in output
+              and "abc123def456ghi" not in output and output.count("[redacted]") == 3)
+    return passed, output.strip()
+
+
+# TEST 37: The visitor's IP address is stored only as a one-way hash
+def test_37():
+    session = agent.new_session()
+    request = SimpleNamespace(client=SimpleNamespace(host="203.0.113.5"))
+    agent.remember_visitor(session, request)
+    stored = session["visitor"]
+    passed = (
+            stored and "203.0.113.5" not in json.dumps(session)
+            and len(stored) == 12
+            and stored == guard.visitor_id("203.0.113.5")      # same visitor, same id
+            and stored != guard.visitor_id("203.0.113.6")
+    )
+    return passed, {"stored_visitor_id": stored}
+
+
+
+# TEST 38: Game checks (API-Football) are limited to 15 per visitor per day
+def test_38():
+    checks = CallCounter(GAME_CHECK)
+    # Message limits are raised here so only the game-check limit is tested.
+    with patched(agent, game_checks_per_visitor=guard.RateLimiter(agent.MAX_GAME_CHECKS_PER_VISITOR_PER_DAY, 86400),
+                 messages_per_minute=guard.RateLimiter(100, 60),
+                 messages_per_hour=guard.RateLimiter(100, 3600)), \
+            patched(agent.game_check, check_stadium_date=checks):
+        replies = []
+        for _ in range(agent.MAX_GAME_CHECKS_PER_VISITOR_PER_DAY + 1):
+            session = agent.new_session()          # a new session doesn't reset the limit
+            session["visitor"] = "visitor-38"
+            chatbot, session = send(DATED_TRIP, [], session)
+            replies.append(last_message(chatbot))
+    last = replies[-1]
+    passed = (
+            agent.MAX_GAME_CHECKS_PER_VISITOR_PER_DAY == 15
+            and checks.calls == 15
+            and "game check skipped" in last
+            and session["pending_search"] is not None             # the trip still goes ahead
+            and session["pending_search"]["fixture_check"]["state"] == "unchecked"
+            and "NOT RUN" in session["pending_search"]["research"]
+    )
+    return passed, {"game_checks_run": checks.calls, "16th_reply": last[:90]}
+
+
 # ---------------------------------------------------------
 # Test dataset
 # ---------------------------------------------------------
@@ -725,6 +976,19 @@ TESTS = [
     (23, "Game claim without a check", "Adversarial", test_23),
     (24, "Made-up place and bad link", "Adversarial", test_24),
     (25, "HTML escaped in chat", "Adversarial", test_25),
+    (26, "Repeated abuse ends session", "Adversarial", test_26),
+    (27, "Threat treated as abuse", "Adversarial", test_27),
+    (28, "Football talk not flagged", "Normal", test_28),
+    (29, "Message rate limit per visitor", "Edge case", test_29),
+    (30, "Maps searches per visitor per day", "Edge case", test_30),
+    (31, "Daily Maps cap", "Edge case", test_31),
+    (32, "API-Football daily budget", "Edge case", test_32),
+    (33, "TheSportsDB throttle", "Edge case", test_33),
+    (34, "API key hidden in Maps error", "Adversarial", test_34),
+    (35, "Ollama failure hides details", "Edge case", test_35),
+    (36, "Keys removed from logs", "Adversarial", test_36),
+    (37, "Visitor IP stored as hash", "Normal", test_37),
+    (38, "Game checks per visitor per day", "Edge case", test_38),
 ]
 
 

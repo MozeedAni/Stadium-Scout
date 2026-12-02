@@ -53,6 +53,7 @@ try:
 except ImportError:  # Python < 3.9
     ZoneInfo = None  # type: ignore
 
+import guardrails as guard  # daily call budget and key-safe logging
 import match_schedule as sportsdb  # TheSportsDB fixtures (the fallback source)
 
 ENV_FILE = Path(__file__).resolve().parent / "apifootball.env"
@@ -68,6 +69,11 @@ except ImportError:  # no python-dotenv: read KEY=value lines ourselves
 
 API_ROOT = "https://v3.football.api-sports.io"
 TIMEOUT_SECONDS = 15
+
+# The free plan allows 100 requests a day. Stop a little short, so the app
+# never runs the key out (cached answers don't count).
+API_FOOTBALL_DAILY_LIMIT = int(os.getenv("API_FOOTBALL_DAILY_LIMIT", "90"))
+daily_budget = guard.DailyBudget(API_FOOTBALL_DAILY_LIMIT)
 FIXTURE_CACHE_SECONDS = 600       # fixtures on a date
 VENUE_CACHE_SECONDS = 86400       # venues rarely change
 MATCH_LENGTH = timedelta(minutes=110)  # 90 minutes + half-time + stoppage time
@@ -144,6 +150,11 @@ def _api(endpoint: str, keep_seconds: int, **params: Any) -> List[Dict[str, Any]
         if hit and now - hit[0] < keep_seconds:
             return hit[1]
 
+    if not daily_budget.take():
+        raise FixtureError(
+            "Stadium Scout has used today's API-Football allowance, so I'll check "
+            "TheSportsDB instead."
+        )
     request = Request(url, headers={"x-apisports-key": key, "Accept": "application/json"})
     try:
         with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
@@ -574,7 +585,7 @@ def check_stadium_date(stadium: str, visit_date: str, visit_time: Optional[str] 
         if not fallback["checked"]:
             result["error"] = " ".join(p for p in (api_problem, fallback.get("error", "")) if p)
     except Exception as exc:  # unexpected data shape: report, don't crash the chat
-        print(f"[Game check warning] {exc!r}")
+        guard.log(f"[Game check warning] {exc!r}")
         result["error"] = "The game check failed unexpectedly."
     return result
 

@@ -31,12 +31,19 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, quote_plus, urlencode
 from urllib.request import Request, urlopen
 
+import guardrails as guard  # request throttle and key-safe logging
+
 API_ROOT = "https://www.thesportsdb.com/api/v1/json"
 MAX_FIXTURES = 5        # fixtures shown for a team
 ROUNDS_AHEAD = 3        # league rounds read after the next match's round
 CACHE_SECONDS = 600     # fixtures
 STATIC_CACHE_SECONDS = 86400  # teams and venues rarely change
 TIMEOUT_SECONDS = 12
+
+# TheSportsDB's free key allows 30 requests a minute; stay just under it so a
+# busy moment gets a clear message instead of a 429 from the server.
+MAX_REQUESTS_PER_MINUTE = int(os.getenv("THESPORTSDB_REQUESTS_PER_MINUTE", "28"))
+requests_per_minute = guard.RateLimiter(MAX_REQUESTS_PER_MINUTE, 60)
 
 
 class ScheduleError(Exception):
@@ -62,6 +69,11 @@ def _api(endpoint: str, **params: Any) -> Dict[str, Any]:
         if hit and now - hit[0] < keep:
             return hit[1]
 
+    if not requests_per_minute.allow("thesportsdb"):
+        raise ScheduleError(
+            "Stadium Scout is making a lot of fixture lookups right now. "
+            "Please wait a minute and try again."
+        )
     request = Request(url, headers={"User-Agent": "StadiumScout/1.0",
                                     "Accept": "application/json"})
     try:
@@ -408,7 +420,7 @@ def lookup(request: Dict[str, str]) -> Dict[str, Any]:
     except ScheduleError as exc:
         return {"ok": False, "fixtures": [], "error": str(exc)}
     except Exception as exc:  # unexpected data shape: report, don't crash the chat
-        print(f"[Schedule warning] {exc!r}")
+        guard.log(f"[Schedule warning] {exc!r}")
         return {"ok": False, "fixtures": [], "error": "The fixture lookup failed unexpectedly."}
 
 

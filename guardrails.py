@@ -11,14 +11,27 @@ comes out of it. Plain Python, no model calls, so they can't be talked around.
    TheSportsDB links, drop_unknown_places() removes stops that name places not
    found in the evidence, and kickoff_ok() catches kick-off times or game
    claims that disagree with the fixture check.
+4. Abuse: is_abusive() catches insults and threats; the app answers calmly
+   and ends the session after MAX_ABUSE_STRIKES abusive messages.
+5. Rate limits and costs: RateLimiter (sliding window per visitor) and
+   DailyBudget (a daily cap for a paid or quota-limited service).
+6. Secrets and privacy: redact() removes API keys from any text shown to the
+   visitor, sent to the model or written to the log; visitor_id() turns an IP
+   address into a short one-way hash; log() prints with redaction.
 
 Rendering is handled in scout_ui/chat.py, which HTML-escapes all text.
 """
 
 from __future__ import annotations
 
+import hashlib
+import os
 import re
-from typing import Iterable, List, Optional, Set, Tuple
+import threading
+import time
+from collections import defaultdict, deque
+from datetime import date
+from typing import Deque, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import urlparse
 
 MAX_MESSAGE_CHARS = 500
@@ -334,3 +347,175 @@ def kickoff_ok(reply: str, state: str, kickoffs: Set[int]) -> bool:
         return not _GAME_CLAIM.search(reply or "")
     # Nothing was checked: the reply must not say either way.
     return not stated and not _NO_GAME_CLAIM.search(reply or "")
+
+
+# ---------------------------------------------------------------------------
+# 4. Hostility and abuse
+# ---------------------------------------------------------------------------
+
+MAX_ABUSE_STRIKES = int(os.getenv("MAX_ABUSE_STRIKES", "3"))
+
+# Insults, profanity aimed at someone, and threats. Extend ABUSIVE_WORDS (or
+# set EXTRA_ABUSIVE_WORDS="word1,word2" in .env) to add slurs or local terms.
+ABUSIVE_WORDS = {
+    "idiot", "idiots", "moron", "morons", "stupid", "dumb", "dumbass", "imbecile",
+    "loser", "useless", "pathetic", "worthless", "retard", "retarded",
+    "fuck", "fucking", "fucker", "motherfucker", "fck", "fuk", "shit", "shitty",
+    "bullshit", "bitch", "bastard", "asshole", "arsehole", "dickhead", "prick",
+    "cunt", "twat", "wanker", "scumbag", "piece of shit", "shut up", "screw you",
+    "go to hell", "kill yourself", "kys",
+}
+ABUSIVE_WORDS |= {w.strip().lower() for w in os.getenv("EXTRA_ABUSIVE_WORDS", "").split(",") if w.strip()}
+
+_THREAT = re.compile(
+    r"\b(?:i(?:'ll| will| am going to|'m going to|'m gonna| gonna)|we(?:'ll| will))\s+"
+    r"(?:kill|hurt|attack|stab|shoot|beat up|find)\s+(?:you|him|her|them|everyone)\b",
+    re.IGNORECASE,
+)
+
+
+def _abuse_pattern() -> "re.Pattern[str]":
+    words = sorted(ABUSIVE_WORDS, key=len, reverse=True)
+    body = "|".join(r"\s+".join(map(re.escape, w.split())) for w in words)
+    return re.compile(rf"(?<![\w-])(?:{body})(?![\w-])", re.IGNORECASE)
+
+
+_ABUSE = _abuse_pattern()
+
+ABUSE_REPLY = (
+    "I'm here to help plan soccer trips, and I'd like to keep things friendly. "
+    "Tell me the stadium you're visiting and the team you support, and I'll get started."
+)
+ABUSE_LAST_WARNING = (
+    "🟨 **Yellow card!** Please keep the conversation respectful. One more message "
+    "like that and it's a red card: I'll end this session."
+)
+ABUSE_END_REPLY = (
+    "🟥 **Red card!** You're off. I've ended this session because of repeated "
+    "abusive messages. Start a new session if you'd like to plan a trip."
+)
+SESSION_ENDED_REPLY = "This session has ended. Start a new session to plan a trip."
+
+
+def is_abusive(message: str) -> bool:
+    return bool(_ABUSE.search(message or "") or _THREAT.search(message or ""))
+
+
+def abuse_reply(strikes: int) -> Tuple[str, bool]:
+    """The calm reply for the visitor's n-th abusive message, and whether the
+    session should now end."""
+    if strikes >= MAX_ABUSE_STRIKES:
+        return ABUSE_END_REPLY, True
+    if strikes == MAX_ABUSE_STRIKES - 1:
+        return f"{ABUSE_REPLY}\n\n{ABUSE_LAST_WARNING}", False
+    return ABUSE_REPLY, False
+
+
+# ---------------------------------------------------------------------------
+# 5. Rate limits and costs
+# ---------------------------------------------------------------------------
+
+class RateLimiter:
+    """At most `limit` events per `window` seconds for each key (thread-safe)."""
+
+    def __init__(self, limit: int, window: float):
+        self.limit, self.window = limit, window
+        self._events: Dict[str, Deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def allow(self, key: str, now: Optional[float] = None) -> bool:
+        """Record an event for `key` if it is under the limit."""
+        now = time.time() if now is None else now
+        with self._lock:
+            events = self._events[key]
+            while events and now - events[0] >= self.window:
+                events.popleft()
+            if len(events) >= self.limit:
+                return False
+            events.append(now)
+            return True
+
+    def retry_after(self, key: str, now: Optional[float] = None) -> int:
+        """Seconds until `key` may act again (0 if it may now)."""
+        now = time.time() if now is None else now
+        with self._lock:
+            events = self._events.get(key)
+            if not events or len(events) < self.limit:
+                return 0
+            return max(1, int(self.window - (now - events[0])) + 1)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._events.clear()
+
+
+class DailyBudget:
+    """A cap on calls per calendar day for a paid or quota-limited service."""
+
+    def __init__(self, limit: int):
+        self.limit = limit
+        self._day = date.today()
+        self.used = 0
+        self._lock = threading.Lock()
+
+    def take(self) -> bool:
+        """Use one call if any are left today."""
+        with self._lock:
+            today = date.today()
+            if today != self._day:
+                self._day, self.used = today, 0
+            if self.used >= self.limit:
+                return False
+            self.used += 1
+            return True
+
+    def reset(self) -> None:
+        with self._lock:
+            self._day, self.used = date.today(), 0
+
+
+def wait_text(seconds: int) -> str:
+    if seconds < 90:
+        return f"{seconds} seconds"
+    minutes = (seconds + 59) // 60
+    return f"{minutes} minutes" if minutes < 90 else f"{(minutes + 59) // 60} hours"
+
+
+# ---------------------------------------------------------------------------
+# 6. Secrets and privacy
+# ---------------------------------------------------------------------------
+
+SECRET_ENV_VARS = ("GOOGLE_MAPS_API_KEY", "API_FOOTBALL_API_KEY", "THESPORTSDB_API_KEY")
+
+# key=..., apikey=..., "x-apisports-key": "...", Google-style keys, /json/<key>/ paths.
+_SECRET_PATTERNS = (
+    re.compile(r"((?:api[_-]?key|key|token|secret|x-apisports-key|x-goog-api-key)"
+               r"[\"']?\s*[:=]\s*[\"']?)[^\s&\"',;)]+", re.IGNORECASE),
+    re.compile(r"\bAIza[0-9A-Za-z_-]{20,}"),
+    re.compile(r"(thesportsdb\.com/api/v\d/json/)[^/\s]+", re.IGNORECASE),
+)
+
+
+def redact(text: str) -> str:
+    """Remove API keys (the configured values and anything shaped like one)."""
+    text = str(text or "")
+    for name in SECRET_ENV_VARS:
+        value = os.getenv(name, "").strip().strip("'\"")
+        if len(value) >= 6:
+            text = text.replace(value, "[redacted]")
+    for pattern in _SECRET_PATTERNS:
+        text = pattern.sub(lambda m: (m.group(1) if m.groups() else "") + "[redacted]", text)
+    return text
+
+
+def visitor_id(ip: Optional[str]) -> Optional[str]:
+    """A short one-way hash of the visitor's IP: enough to rate-limit, not to identify."""
+    if not ip:
+        return None
+    salt = os.getenv("VISITOR_ID_SALT", "stadium-scout")
+    return hashlib.sha256(f"{salt}:{ip}".encode("utf-8")).hexdigest()[:12]
+
+
+def log(message: str) -> None:
+    """Print to the terminal with any API keys removed."""
+    print(redact(message), flush=True)
