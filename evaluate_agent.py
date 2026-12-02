@@ -983,6 +983,31 @@ def test_39():
     return passed, {"fixtures": [f.get("id") for f in fixtures], "reply": last_message(chatbot)[:90]}
 
 
+# TEST 40: Kick-offs use the stadium's own time zone, found from its location
+def test_40():
+    from scout_ui import chat as chat_ui
+    new_york = {"MetLife Stadium, East Rutherford, USA": (40.8135, -74.0745)}
+    fixture = {"id": "1", "home": "NY Red Bulls", "away": "NYC FC", "venue": "MetLife Stadium",
+               "city": "East Rutherford", "country": "USA", "time_known": True,
+               "kickoff": "2026-12-06T00:30:00+00:00", "place": "MetLife Stadium"}
+    with patched(stadium_fixtures, geocoder=lambda place: new_york.get(place), _place_zones={}):
+        zone = stadium_fixtures.place_timezone(match_schedule.place_text(fixture), "USA")
+        fixture["timezone"] = zone or ""
+        when = match_schedule.when_text(fixture)
+        card = chat_ui._fixtures_html({"fixtures": [fixture], "fixtures_source": "TheSportsDB"})
+    with patched(stadium_fixtures, geocoder=None, _place_zones={}):
+        backup = stadium_fixtures.place_timezone("Emirates Stadium, London", "England")
+        unknown = stadium_fixtures.place_timezone("Somewhere Stadium", "USA")
+    passed = (
+            zone == "America/New_York"
+            and when == "Sat 5 Dec 2026 · 19:30 local time (America/New_York)"   # the evening before in UTC
+            and "19:30 local time" in card and "each stadium's local time" in card
+            and backup == "Europe/London"        # no geocoder: the country table
+            and unknown is None                  # several zones and no location: UTC
+    )
+    return passed, {"zone": zone, "when": when, "backup": backup, "unknown": unknown}
+
+
 # ---------------------------------------------------------
 # Test dataset
 # ---------------------------------------------------------
@@ -1027,6 +1052,7 @@ TESTS = [
     (37, "Visitor IP stored as hash", "Normal", test_37),
     (38, "Game checks per visitor per day", "Edge case", test_38),
     (39, "API-Football backup for unknown team", "Edge case", test_39),
+    (40, "Kick-off in stadium's local time zone", "Normal", test_40),
 ]
 
 

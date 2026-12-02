@@ -31,6 +31,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, quote_plus, urlencode
 from urllib.request import Request, urlopen
 
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # Python < 3.9
+    ZoneInfo = None  # type: ignore
+
 import guardrails as guard  # request throttle and key-safe logging
 
 API_ROOT = "https://www.thesportsdb.com/api/v1/json"
@@ -442,14 +447,37 @@ def is_upcoming(fixture: Dict[str, Any]) -> bool:
     return kickoff >= datetime.now(timezone.utc) - timedelta(hours=3)
 
 
-def when_text(fixture: Dict[str, Any]) -> str:
-    """"Sat 21 Nov 2026 · 17:30 UTC" (kick-off times from TheSportsDB are UTC)."""
+def local_kickoff(fixture: Dict[str, Any]) -> Optional[datetime]:
+    """The kick-off in the stadium's time zone (fixture["timezone"]), else UTC."""
     try:
         kickoff = datetime.fromisoformat(fixture.get("kickoff") or "")
     except ValueError:
+        return None
+    zone = fixture.get("timezone") or ""
+    if zone and zone != "UTC" and ZoneInfo is not None:
+        try:
+            return kickoff.astimezone(ZoneInfo(zone))
+        except Exception:
+            pass
+    return kickoff.astimezone(timezone.utc) if kickoff.tzinfo else kickoff
+
+
+def is_local_time(fixture: Dict[str, Any]) -> bool:
+    kickoff = local_kickoff(fixture)
+    return bool(kickoff and kickoff.tzinfo and str(kickoff.tzinfo) not in ("UTC", "UTC+00:00"))
+
+
+def when_text(fixture: Dict[str, Any]) -> str:
+    """"Sat 21 Nov 2026 · 17:30 local time (Europe/London)", or "... 17:30 UTC"
+    when the stadium's time zone isn't known (TheSportsDB's times are UTC)."""
+    kickoff = local_kickoff(fixture)
+    if kickoff is None:
         return fixture.get("date") or "Date to be confirmed"
     day = f"{kickoff:%a} {kickoff.day} {kickoff:%b %Y}"
-    return f"{day} · {kickoff:%H:%M} UTC" if fixture.get("time_known") else f"{day} · time TBC"
+    if not fixture.get("time_known"):
+        return f"{day} · time TBC"
+    zone = f"local time ({fixture['timezone']})" if is_local_time(fixture) else "UTC"
+    return f"{day} · {kickoff:%H:%M} {zone}"
 
 
 def place_text(fixture: Dict[str, Any]) -> str:

@@ -8,6 +8,8 @@ Architecture:
 - DuckDuckGo searches for stadium/team context.
 - Google Maps finds nearby restaurants, bars, and attractions.
 - A visible human approval gate sits between preparing and executing a Maps search.
+  (The stadium may be geocoded before that, only to find its time zone for the
+  game check; the result is cached and reused by the approved search.)
 - Each Gradio session has its own history and pending action.
 - The interface (sidebar menu, header, banner, chat bubbles) lives in the
   scout_ui package; the banner shows a random photo from the Images folder.
@@ -38,6 +40,7 @@ import datetime
 import json
 import os
 import re
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -111,12 +114,17 @@ MAX_SEARCHES_PER_VISITOR_PER_DAY = int(os.getenv("MAX_SEARCHES_PER_VISITOR_PER_D
 # visitor gets 15 a day; after that the trip is planned without a check.
 MAX_GAME_CHECKS_PER_VISITOR_PER_DAY = int(os.getenv("MAX_GAME_CHECKS_PER_VISITOR_PER_DAY", "15"))
 MAX_MAPS_SEARCHES_PER_DAY = int(os.getenv("MAX_MAPS_SEARCHES_PER_DAY", "200"))
+# Geocoding for stadium time zones (game checks and fixture cards). Each place
+# is geocoded once and remembered; the Maps search reuses it.
+MAX_GEOCODES_PER_DAY = int(os.getenv("MAX_GEOCODES_PER_DAY", "300"))
+MAX_REMEMBERED_PLACES = 500
 
 messages_per_minute = guard.RateLimiter(MAX_MESSAGES_PER_MINUTE, 60)
 messages_per_hour = guard.RateLimiter(MAX_MESSAGES_PER_HOUR, 3600)
 searches_per_visitor = guard.RateLimiter(MAX_SEARCHES_PER_VISITOR_PER_DAY, 86400)
 game_checks_per_visitor = guard.RateLimiter(MAX_GAME_CHECKS_PER_VISITOR_PER_DAY, 86400)
 maps_budget = guard.DailyBudget(MAX_MAPS_SEARCHES_PER_DAY)
+geocode_budget = guard.DailyBudget(MAX_GEOCODES_PER_DAY)
 
 
 
@@ -166,6 +174,41 @@ if GOOGLE_MAPS_API_KEY and googlemaps is not None:
         gmaps = googlemaps.Client(key=GOOGLE_MAPS_API_KEY, timeout=MAPS_TIMEOUT_SECONDS)
     except Exception as exc:
         guard.log(f"[Google Maps initialization warning] {exc}")
+
+_places: Dict[str, Optional[dict]] = {}
+_places_lock = threading.Lock()
+
+
+def geocode_place(text: str, budgeted: bool = True) -> Optional[dict]:
+    """Google's first geocoding result for a place (cached), or None.
+    budgeted=False is for the approved Maps search, which has its own cap.
+    Errors from Google are raised for the caller to report."""
+    key = " ".join((text or "").lower().split())
+    with _places_lock:
+        if key in _places:
+            return _places[key]
+    if not key or gmaps is None or (budgeted and not geocode_budget.take()):
+        return None
+    results = gmaps.geocode(text)
+    first = results[0] if results else None
+    with _places_lock:
+        if len(_places) >= MAX_REMEMBERED_PLACES:
+            _places.pop(next(iter(_places)))
+        _places[key] = first
+    return first
+
+
+def place_coordinates(text: str) -> Optional[Tuple[float, float]]:
+    """(latitude, longitude) for the fixture check's time zone lookup."""
+    found = geocode_place(text)
+    if not found:
+        return None
+    location = found["geometry"]["location"]
+    return float(location["lat"]), float(location["lng"])
+
+
+# The fixture check finds each stadium's time zone from its location.
+game_check.geocoder = place_coordinates
 
 
 # ---------------------------------------------------------------------------
@@ -388,16 +431,14 @@ def google_maps_food_near_stadium(
         )
 
     try:
-        # Keep the existing Geocoding API call.
-        geocode_results = gmaps.geocode(stadium)
+        # Geocoding API (often already cached by the game check's time zone lookup).
+        place = geocode_place(stadium, budgeted=False)
 
-        if not geocode_results:
+        if not place:
             return f"I couldn't locate '{stadium}'. Try including its city.", []
 
-        location = geocode_results[0]["geometry"]["location"]
-        formatted_address = geocode_results[0].get(
-            "formatted_address", stadium
-        )
+        location = place["geometry"]["location"]
+        formatted_address = place.get("formatted_address", stadium)
 
         radius_meters = int(radius_miles * 1609.34)
 
@@ -653,7 +694,8 @@ def fixture_expectation(check: Optional[dict], planned_match: Optional[dict],
     fixture = None
     state = "unchecked"
     if planned_match:
-        tz_name = game_check.local_timezone(planned_match.get("country") or "")
+        tz_name = planned_match.get("timezone") or game_check.place_timezone(
+            schedule.place_text(planned_match), planned_match.get("country") or "")
         try:
             fixture = game_check._from_sportsdb(planned_match, tz_name)
         except (KeyError, ValueError):

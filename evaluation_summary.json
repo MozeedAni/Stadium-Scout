@@ -1,9 +1,9 @@
 {
     "application": "Stadium Scout",
-    "evaluation_date": "2026-12-02T05:17:44.714011",
-    "test_cases": 39,
+    "evaluation_date": "2026-12-02T05:26:22.318253",
+    "test_cases": 40,
     "runs_per_test": 3,
-    "total_runs": 117,
+    "total_runs": 120,
     "pass_at_1": 1.0,
     "pass_power_k": 1.0,
     "pass_at_k": 1.0,
@@ -944,6 +944,30 @@
             "run": 3,
             "passed": true,
             "details": "{'fixtures': ['af777001'], 'reply': '**upcoming fixtures for backup fc** (source: api-football)\\n\\n1. **backup fc vs other fc** \u2014'}"
+        },
+        {
+            "test_id": 40,
+            "test_name": "Kick-off in stadium's local time zone",
+            "category": "Normal",
+            "run": 1,
+            "passed": true,
+            "details": "{'zone': 'America/New_York', 'when': 'Sat 5 Dec 2026 \u00b7 19:30 local time (America/New_York)', 'backup': 'Europe/London', 'unknown': None}"
+        },
+        {
+            "test_id": 40,
+            "test_name": "Kick-off in stadium's local time zone",
+            "category": "Normal",
+            "run": 2,
+            "passed": true,
+            "details": "{'zone': 'America/New_York', 'when': 'Sat 5 Dec 2026 \u00b7 19:30 local time (America/New_York)', 'backup': 'Europe/London', 'unknown': None}"
+        },
+        {
+            "test_id": 40,
+            "test_name": "Kick-off in stadium's local time zone",
+            "category": "Normal",
+            "run": 3,
+            "passed": true,
+            "details": "{'zone': 'America/New_York', 'when': 'Sat 5 Dec 2026 \u00b7 19:30 local time (America/New_York)', 'backup': 'Europe/London', 'unknown': None}"
         }
     ]
 }

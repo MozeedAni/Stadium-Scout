@@ -31,7 +31,9 @@ Put your keys in a `.env` file (it is git-ignored):
 Optional settings: `GEMINI_MODEL` (default `gemini-3.8-flash`),
 `GEMINI_THINKING_LEVEL` (`minimal`, `low`, `medium`, `high`; default `low`;
 empty uses the model's default), `GEMINI_MAX_OUTPUT_TOKENS` (default 2048),
-`GEMINI_TIMEOUT_SECONDS` (default 60).
+`GEMINI_TIMEOUT_SECONDS` (default 60), `MAX_GEOCODES_PER_DAY` (default 300:
+Google geocoding used to find each stadium's time zone; each place is looked
+up once and reused).
 
 ## Deploy to Hugging Face Spaces
 

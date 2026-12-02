@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import html
 import re
-from datetime import datetime
 from typing import Any, Dict, List, Optional
+
+import match_schedule as schedule  # kick-off times in the stadium's time zone
 
 from . import art
 
@@ -300,11 +301,12 @@ def stamp_proposal(
 
 def _fixture_card(fixture: Dict[str, Any]) -> str:
     esc = lambda value: html.escape(str(value or ""), quote=True)
-    try:
-        kickoff = datetime.fromisoformat(fixture.get("kickoff") or "")
+    kickoff = schedule.local_kickoff(fixture)
+    if kickoff is not None:
         day = (f'<span>{kickoff:%a}</span><b>{kickoff.day}</b><span>{kickoff:%b}</span>')
-        clock = f"{kickoff:%H:%M} UTC" if fixture.get("time_known") else "Time TBC"
-    except ValueError:
+        zone = "local time" if schedule.is_local_time(fixture) else "UTC"
+        clock = f"{kickoff:%H:%M} {zone}" if fixture.get("time_known") else "Time TBC"
+    else:
         day, clock = '<b>?</b><span>TBC</span>', "Date TBC"
     if fixture.get("score") and not fixture.get("upcoming"):
         clock = f"Full time {fixture['score']}"
@@ -338,6 +340,10 @@ def _fixtures_html(message: Dict[str, Any]) -> str:
     title = html.escape(str(message.get("fixtures_title") or "Fixtures"), quote=False)
     cards = "".join(_fixture_card(f) for f in fixtures)
     source = html.escape(str(message.get("fixtures_source") or "TheSportsDB"), quote=False)
+    local = [schedule.is_local_time(f) for f in fixtures]
+    times = ("kick-off times in each stadium's local time" if all(local) else
+             "kick-off times in UTC" if not any(local) else
+             "kick-off times in local time, or UTC where marked")
     note = "".join(
         f"<p>{_inline(line)}</p>"
         for line in str(message.get("content") or "").split("\n\n")[1:]
@@ -346,7 +352,7 @@ def _fixtures_html(message: Dict[str, Any]) -> str:
     return (
         f'<div class="ss-md"><p><strong>{title}</strong></p></div>'
         f'<div class="ss-fixtures">{cards}</div>'
-        f'<p class="ss-fixtures__source">Schedule from {source} · kick-off times in UTC</p>'
+        f'<p class="ss-fixtures__source">Schedule from {source} · {times}</p>'
         f'<div class="ss-md">{note}</div>'
     )
 

@@ -25,7 +25,12 @@ Every game is labelled honestly: "kick-off confirmed" when the source gives a
 time, "game listed, time TBC" when it doesn't. The kick-off timeline is only
 built for a confirmed time.
 
-Standard library only. Try it on its own:
+Kick-offs are shown in the stadium's own time zone: the app geocodes the
+stadium (see `geocoder`) and timezonefinder turns the coordinates into a zone
+such as America/New_York. Without those, a country table is used, and
+countries with several zones fall back to UTC.
+
+Standard library only, apart from the optional timezonefinder. Try it on its own:
 
     python3 stadium_fixtures.py "Emirates Stadium, London" 2026-12-03 19:00
 
@@ -46,7 +51,7 @@ import time
 import unicodedata
 from datetime import date as date_cls, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote_plus, urlencode
 from urllib.request import Request, urlopen
@@ -336,6 +341,63 @@ def find_venue(stadium: str) -> Optional[Dict[str, Any]]:
     return max(venues, key=score)
 
 
+# ---------------------------------------------------------------------------
+# Time zones: from the stadium's location, with the country table as backup
+# ---------------------------------------------------------------------------
+
+# Set by the app: place text -> (latitude, longitude), or None. Left unset (as
+# when this file runs on its own), time zones come from the country table.
+geocoder: Optional[Callable[[str], Optional[Tuple[float, float]]]] = None
+MAX_REMEMBERED_ZONES = 500
+_place_zones: Dict[str, str] = {}
+_zone_finder: Any = None
+_zone_lock = threading.Lock()
+
+
+def _zone_at(lat: float, lng: float) -> Optional[str]:
+    """The IANA time zone at a point (offline, via timezonefinder), or None."""
+    global _zone_finder
+    with _zone_lock:  # loading takes ~1.5 s, so do it once, on first use
+        if _zone_finder is None:
+            try:
+                from timezonefinder import TimezoneFinder
+                _zone_finder = TimezoneFinder()
+            except ImportError:
+                _zone_finder = False
+        if not _zone_finder:
+            return None
+        zone = _zone_finder.timezone_at(lng=lng, lat=lat)
+    if zone and ZoneInfo is not None:
+        try:
+            ZoneInfo(zone)
+            return zone
+        except Exception:
+            return None
+    return None
+
+
+def place_timezone(place: str, country: str = "") -> Optional[str]:
+    """Time zone for a stadium: geocode it and look the zone up from its
+    coordinates (works in countries with several zones); the country table if
+    that isn't possible. Found zones are remembered per place."""
+    key = _simplify(place)
+    if key and key in _place_zones:
+        return _place_zones[key]
+    zone = None
+    if key and geocoder is not None:
+        try:
+            point = geocoder(place)
+            zone = _zone_at(*point) if point else None
+        except Exception as exc:  # a failed lookup only means the backup is used
+            guard.log(f"[Time zone warning] {exc!r}")
+    if zone:
+        if len(_place_zones) >= MAX_REMEMBERED_ZONES:
+            _place_zones.pop(next(iter(_place_zones)))
+        _place_zones[key] = zone
+        return zone
+    return local_timezone(country)
+
+
 def local_timezone(country: str) -> Optional[str]:
     zone = COUNTRY_TIMEZONES.get((country or "").strip())
     if zone and ZoneInfo is not None:
@@ -432,7 +494,7 @@ def _from_sportsdb(fixture: Dict[str, Any], tz_name: Optional[str]) -> Dict[str,
         "status": {"NS": "Not Started"}.get(status, status),
         "venue": fixture.get("venue") or "",
         "city": fixture.get("city") or "",
-        "source": "TheSportsDB",
+        "source": fixture.get("source") or "TheSportsDB",
     }
 
 
@@ -545,10 +607,13 @@ def check_stadium_date(stadium: str, visit_date: str, visit_time: Optional[str] 
         return result
 
     try:
+        # The stadium's own time zone, from its location (None: decide per source).
+        zone = place_timezone(stadium)
+
         # 1. TheSportsDB first: the visitor's team's fixtures, matched on the
         #    stadium name. A game found here is used without calling API-Football.
         if team:
-            first = check_with_sportsdb(stadium, visit_date, None, None, team, day_fallback=False)
+            first = check_with_sportsdb(stadium, visit_date, None, zone, team, day_fallback=False)
             if first["fixtures"]:
                 tz_name = first["fixtures"][0].get("timezone") or "UTC"
                 result.update(checked=True, source="TheSportsDB", timezone=tz_name,
@@ -560,7 +625,7 @@ def check_stadium_date(stadium: str, visit_date: str, visit_time: Optional[str] 
             venue = find_venue(stadium)
         except FixtureError:
             venue = None  # still worth trying TheSportsDB by name
-        tz_name = local_timezone(venue.get("country", "")) if venue else None
+        tz_name = zone or (local_timezone(venue.get("country", "")) if venue else None)
         result.update(venue=venue, timezone=tz_name or "UTC")
 
         # 2a. API-Football's fixtures for that day, inside the free plan's window.
@@ -742,7 +807,12 @@ def lookup_schedule(request: Dict[str, str]) -> Dict[str, Any]:
     can't find the team. Never raises."""
     result = sportsdb.lookup(request)
     if request.get("kind") == "team" and result.get("team_not_found"):
-        return team_schedule(request["team"])
+        result = team_schedule(request["team"])
+    # Each venue's own time zone, so kick-offs can be shown in local time.
+    for fixture in result.get("fixtures") or []:
+        if fixture.get("venue") and not fixture.get("timezone"):
+            fixture["timezone"] = place_timezone(sportsdb.place_text(fixture),
+                                                 fixture.get("country") or "") or ""
     return result
 
 
