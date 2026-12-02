@@ -137,6 +137,28 @@ if (!window.stadiumScoutReady) {
         pressBridge("ss-plan-submit");
         break;
       }
+      case "random-stadium":
+      case "random-team": {
+        // Plan form: fill one box with a random club or stadium from the
+        // Premier League, La Liga, Serie A or Bundesliga (never the same one twice in a row).
+        const form = document.getElementById("ss-plan-form");
+        if (!form) break;
+        let choices = {};
+        try {
+          choices = JSON.parse(form.dataset.random || "{}");
+        } catch (error) {
+          break;
+        }
+        const field = control.dataset.ssAction === "random-stadium" ? "stadium" : "team";
+        const input = form.elements[field];
+        const options = (choices[field === "stadium" ? "stadiums" : "teams"] || [])
+          .filter((option) => option !== input.value);
+        if (!options.length) break;
+        input.value = options[Math.floor(Math.random() * options.length)];
+        const hint = form.querySelector(".ss-form__hint");
+        if (hint) hint.textContent = "";
+        break;
+      }
       case "pick-stadium": {
         // Explore card: copy the stadium and team into the Plan form.
         const form = document.getElementById("ss-plan-form");

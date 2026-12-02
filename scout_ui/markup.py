@@ -4,9 +4,11 @@ Plan / Explore / About panels. Nothing here changes while the app runs."""
 from __future__ import annotations
 
 import html
+import json
 from typing import Dict, Iterable
 
 from . import art
+from .clubs import random_choices
 
 # The menu, in the order shown in the sidebar: (view id, label, icon).
 NAV_ITEMS = (
@@ -108,6 +110,13 @@ def _stadium_cards(stadiums: Iterable[Dict[str, str]]) -> str:
     return "".join(cards)
 
 
+def _random_button(action: str, label: str) -> str:
+    """A small "Random" button beside a Plan form label (Premier League, La Liga,
+    Serie A and Bundesliga clubs; see clubs.py)."""
+    return (f'<button type="button" class="ss-field__random" data-ss-action="{action}" '
+            f'aria-label="{label}" title="{label}">{art.ICON_DICE}Random</button>')
+
+
 def views_html(
     *,
     max_turns: int,
@@ -124,13 +133,20 @@ def views_html(
         '<p class="ss-view__lede">Tell the scout where you are headed, or look up your '
         "team's fixtures and plan around a real match. You will see the exact Google Maps "
         "search and approve it before anything runs.</p>"
-        '<form class="ss-form" id="ss-plan-form" novalidate>'
-        '<label class="ss-field"><span class="ss-field__label">Stadium</span>'
-        '<input class="ss-input" name="stadium" type="text" maxlength="80" '
-        'autocomplete="off" placeholder="Emirates Stadium, London"></label>'
-        '<label class="ss-field"><span class="ss-field__label">Team you support</span>'
-        '<input class="ss-input" name="team" type="text" maxlength="60" '
-        'autocomplete="off" placeholder="Arsenal FC"></label>'
+        '<form class="ss-form" id="ss-plan-form" novalidate '
+        f'data-random="{html.escape(json.dumps(random_choices()), quote=True)}">'
+        '<div class="ss-field"><span class="ss-field__label">'
+        '<label for="ss-plan-stadium">Stadium</label>'
+        + _random_button("random-stadium", "Pick a random stadium")
+        + "</span>"
+        '<input class="ss-input" id="ss-plan-stadium" name="stadium" type="text" maxlength="80" '
+        'autocomplete="off" placeholder="Emirates Stadium, London"></div>'
+        '<div class="ss-field"><span class="ss-field__label">'
+        '<label for="ss-plan-team">Team you support</label>'
+        + _random_button("random-team", "Pick a random team")
+        + "</span>"
+        '<input class="ss-input" id="ss-plan-team" name="team" type="text" maxlength="60" '
+        'autocomplete="off" placeholder="Arsenal FC"></div>'
         '<label class="ss-field"><span class="ss-field__label">Visit date (optional)</span>'
         '<input class="ss-input" name="visit_date" type="date"></label>'
         '<label class="ss-field"><span class="ss-field__label">Arrival time (optional)</span>'

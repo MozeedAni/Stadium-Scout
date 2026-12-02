@@ -1339,6 +1339,40 @@ body {
   text-transform: uppercase;
 }
 
+.ss-field__label label {
+  cursor: pointer;
+}
+
+#ss-app .ss-field__random {
+  display: inline-flex;
+  align-items: center;
+  gap: 7u;
+  margin: 0;
+  padding: 5u 12u 5u 9u;
+  border: 1px solid #44594f;
+  border-radius: 99px;
+  background: transparent;
+  color: #9cf0c4;
+  font: 600 14u/1 var(--ss-font);
+  letter-spacing: .4u;
+  text-transform: none;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+
+#ss-app .ss-field__random:hover,
+#ss-app .ss-field__random:focus-visible {
+  border-color: #3fbf7c;
+  background: rgba(52, 211, 153, .12);
+  color: #fff;
+  outline: none;
+}
+
+.ss-field__random svg {
+  width: 16u;
+  height: 16u;
+}
+
 .ss-field__value {
   color: #fff;
   font: 700 19u/1 var(--ss-font);

@@ -183,6 +183,15 @@ ICON_REFRESH = _icon(
     'stroke-linecap="round" stroke-linejoin="round"/>',
 )
 
+ICON_DICE = _icon(
+    "0 0 24 24",
+    '<rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" '
+    'stroke-width="2.2"/>'
+    '<circle cx="8.5" cy="8.5" r="1.6" fill="currentColor"/>'
+    '<circle cx="12" cy="12" r="1.6" fill="currentColor"/>'
+    '<circle cx="15.5" cy="15.5" r="1.6" fill="currentColor"/>',
+)
+
 ICON_STADIUM = _icon(
     "0 0 40 40",
     '<g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round">'
