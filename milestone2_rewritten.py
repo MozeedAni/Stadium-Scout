@@ -656,7 +656,7 @@ Task: {task}
 WELCOME = (
     "Welcome to  **Stadium Scout!** ⚽\n\n"
     "Tell me which stadium you're visiting and which team you support.\n\n"
-    "Example: *I'm visiting Gtech Community Stadium on 2026-12-02 at 7:00 am, and I support Arsenal FC 🏆.*\n\n"
+    "Example: *I'm visiting Gtech Community Stadium on 2026-12-02 at 7:00 am, and I support Arsenal FC.*\n\n"
     "Give a date and time and I'll check whether there's a game at the stadium that day, "
     "then build your itinerary around the kick-off.\n\n"
     "Want to catch a game? Ask for a team's fixtures, like *Schedule: Arsenal*, "
