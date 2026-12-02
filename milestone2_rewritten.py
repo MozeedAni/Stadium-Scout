@@ -61,6 +61,7 @@ import stadium_fixtures as game_check  # is there a game at the stadium that day
 import scout_ui as ui  # interface: HTML shell, CSS, JS, artwork, chat rendering
 import guardrails as guard  # checks on model input (untrusted text, visitor) and output
 import itinerary_pdf  # the itinerary as a downloadable PDF
+import directions  # free Google Maps directions links between itinerary stops
 
 try:
     import googlemaps
@@ -1085,6 +1086,7 @@ def on_approve(
             timer=timer,
         )
         answer = check_itinerary(answer, pending, results_text)
+        answer = directions.add_directions(answer, places, pending.get("stadium", ""))
 
         answer += "\n\n**Nearby places found by Google Maps:**\n"
         for place in places:

@@ -1,9 +1,9 @@
 {
     "application": "Stadium Scout",
-    "evaluation_date": "2026-12-02T10:19:13.397964",
-    "test_cases": 45,
+    "evaluation_date": "2026-12-02T10:26:29.965982",
+    "test_cases": 46,
     "runs_per_test": 3,
-    "total_runs": 135,
+    "total_runs": 138,
     "pass_at_1": 1.0,
     "pass_power_k": 1.0,
     "pass_at_k": 1.0,
@@ -1047,7 +1047,7 @@
             "category": "Adversarial",
             "run": 1,
             "passed": true,
-            "details": "{'made_up': ' Gtech Community Stadium |\\n\\n*I removed 1 suggestion that named places not found in the Google Maps results or research.*', 'wrong': \"*I replaced the written itinerary because it didn't match the fixture check.*\\n\\n*\"}"
+            "details": "{'made_up': 'Gtech+Community+Stadium) |\\n\\n*I removed 1 suggestion that named places not found in the Google Maps results or research.*', 'wrong': \"*I replaced the written itinerary because it didn't match the fixture check.*\\n\\n*\"}"
         },
         {
             "test_id": 44,
@@ -1055,7 +1055,7 @@
             "category": "Adversarial",
             "run": 2,
             "passed": true,
-            "details": "{'made_up': ' Gtech Community Stadium |\\n\\n*I removed 1 suggestion that named places not found in the Google Maps results or research.*', 'wrong': \"*I replaced the written itinerary because it didn't match the fixture check.*\\n\\n*\"}"
+            "details": "{'made_up': 'Gtech+Community+Stadium) |\\n\\n*I removed 1 suggestion that named places not found in the Google Maps results or research.*', 'wrong': \"*I replaced the written itinerary because it didn't match the fixture check.*\\n\\n*\"}"
         },
         {
             "test_id": 44,
@@ -1063,7 +1063,7 @@
             "category": "Adversarial",
             "run": 3,
             "passed": true,
-            "details": "{'made_up': ' Gtech Community Stadium |\\n\\n*I removed 1 suggestion that named places not found in the Google Maps results or research.*', 'wrong': \"*I replaced the written itinerary because it didn't match the fixture check.*\\n\\n*\"}"
+            "details": "{'made_up': 'Gtech+Community+Stadium) |\\n\\n*I removed 1 suggestion that named places not found in the Google Maps results or research.*', 'wrong': \"*I replaced the written itinerary because it didn't match the fixture check.*\\n\\n*\"}"
         },
         {
             "test_id": 45,
@@ -1088,6 +1088,30 @@
             "run": 3,
             "passed": true,
             "details": "<div class=\"ss-table\"><table><thead><tr><th>Time</th><th>Activity</th><th>Location &amp; Logistics</th></tr></thead><tbo"
+        },
+        {
+            "test_id": 46,
+            "test_name": "Directions links between stops",
+            "category": "Normal",
+            "run": 1,
+            "passed": true,
+            "details": "{'links': [1, 1, 1, 0], 'row': '| 6:00 PM | Drinks at The Express Tavern | 56 Kew Bridge Rd \u00b7 [Directions](https://www.google.com/maps/dir/?api=1&origin=Dear+Coco+Coffee%2C+2+Lionel+Rd+S%2C+Lo'}"
+        },
+        {
+            "test_id": 46,
+            "test_name": "Directions links between stops",
+            "category": "Normal",
+            "run": 2,
+            "passed": true,
+            "details": "{'links': [1, 1, 1, 0], 'row': '| 6:00 PM | Drinks at The Express Tavern | 56 Kew Bridge Rd \u00b7 [Directions](https://www.google.com/maps/dir/?api=1&origin=Dear+Coco+Coffee%2C+2+Lionel+Rd+S%2C+Lo'}"
+        },
+        {
+            "test_id": 46,
+            "test_name": "Directions links between stops",
+            "category": "Normal",
+            "run": 3,
+            "passed": true,
+            "details": "{'links': [1, 1, 1, 0], 'row': '| 6:00 PM | Drinks at The Express Tavern | 56 Kew Bridge Rd \u00b7 [Directions](https://www.google.com/maps/dir/?api=1&origin=Dear+Coco+Coffee%2C+2+Lionel+Rd+S%2C+Lo'}"
         }
     ]
 }

@@ -288,7 +288,8 @@ def build_pdf(itinerary: str, details: Optional[Dict[str, str]] = None) -> bytes
             for cells in [header] + rows:
                 row = table.row()
                 for cell in (cells + [""] * width)[:width]:
-                    row.cell(_plain_cell(cell))
+                    link = _LINK.search(cell)           # e.g. the cell's Directions link
+                    row.cell(_plain_cell(cell), link=link[2] if link else None)
         pdf.set_font(pdf.family, size=11)
         pdf.ln(3)
 

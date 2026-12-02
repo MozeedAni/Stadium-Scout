@@ -67,6 +67,11 @@ drink (closest first) and things to do such as museums, parks and attractions
 map link). Opening hours, prices and ratings are left out on purpose, because
 any one of them bills the whole request at Google's Enterprise rate.
 
+Each table row that moves to a new stop gets a **Directions** link from the
+previous stop (`directions.py`). These are plain Google Maps URLs built from
+the names and addresses the app already has, so they make no API request and
+cost nothing; Google Maps shows the route and travel time when opened.
+
 ## Itinerary PDF
 
 After an itinerary is written, the chat offers it as a PDF ("Download PDF").

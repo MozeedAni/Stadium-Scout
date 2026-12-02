@@ -1113,6 +1113,34 @@ def test_45():
     return passed, page[:120]
 
 
+# TEST 46: Each new stop gets a free Google Maps directions link from the previous one
+def test_46():
+    places = [dict(MAPS_PLACES[0], place_id="tavern1"), dict(MAPS_PLACES[1], place_id="coco2")]
+    reply = (TABLE_HEAD
+             + "| 9:00 AM | Breakfast at Dear Coco Coffee | 2 Lionel Rd S |\n"
+             + "| 6:00 PM | Drinks at The Express Tavern | 56 Kew Bridge Rd |\n"
+             + "| 7:00 PM | Arrive at the stadium | Gtech Community Stadium |\n"
+             + "| 8:15 PM | Kick-off: Brentford vs Arsenal | Gtech Community Stadium |")
+    with patched(agent.game_check, check_stadium_date=lambda *a, **k: GAME_CHECK), \
+            patched(agent, google_maps_food_near_stadium=lambda **k: (MAPS_TEXT, places),
+                    generate_reply=lambda *a, **k: reply):
+        chatbot, session = fresh_submit(DATED_TRIP)
+        chatbot, session = agent.on_approve(chatbot, session)[:2]
+    answer = chatbot[-1]["content"]
+    rows = [line for line in answer.split("\n") if line.startswith("| ") and ("AM" in line or "PM" in line)]
+    links = [line.count("[Directions](") for line in rows]
+    page = agent.ui.render_markdown(answer)
+    second = rows[1] if len(rows) > 1 else ""
+    passed = (
+            links == [1, 1, 1, 0]                     # kick-off row: same stop, no link
+            and "origin_place_id=coco2" in second and "destination_place_id=tavern1" in second
+            and agent.guard.filter_links(answer) == answer          # links survive the filter
+            and page.count('href="https://www.google.com/maps/dir/?api=1') == 3
+            and chatbot[-1].get("pdf")                              # PDF still builds
+    )
+    return passed, {"links": links, "row": second[:160]}
+
+
 # ---------------------------------------------------------
 # Test dataset
 # ---------------------------------------------------------
@@ -1163,6 +1191,7 @@ TESTS = [
     (43, "Full-day matchday plan", "Normal", test_43),
     (44, "Guardrails cover table itineraries", "Adversarial", test_44),
     (45, "Tables in chat and PDF", "Normal", test_45),
+    (46, "Directions links between stops", "Normal", test_46),
 ]
 
 
