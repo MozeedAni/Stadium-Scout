@@ -61,6 +61,14 @@ if (!window.stadiumScoutReady) {
     }
   };
 
+  /* A club crest that fails to load is removed, so the default icon shows. */
+  document.addEventListener("error", (event) => {
+    const image = event.target;
+    if (image instanceof HTMLImageElement && image.classList.contains("ss-avatar__crest")) {
+      image.remove();
+    }
+  }, true);
+
   /* ---- 2. buttons inside our own HTML --------------------------------- */
 
   document.addEventListener("click", (event) => {

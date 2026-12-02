@@ -75,6 +75,11 @@ real_generate_reply = agent.generate_reply
 agent.duckduckgo_research = mock_research
 agent.generate_reply = mock_reply
 
+# No real crest lookups (TheSportsDB / API-Football) or geocoding (Google) in tests.
+real_team_badge = stadium_fixtures.team_badge
+stadium_fixtures.team_badge = lambda name: ""
+stadium_fixtures.geocoder = None
+
 
 # ---------------------------------------------------------
 # Helper functions
@@ -1032,6 +1037,35 @@ def test_41():
     return passed, {"pdf_bytes": len(data), "file": message.get("pdf_name")}
 
 
+# TEST 42: The supported team's crest becomes the visitor's avatar (trusted hosts only)
+def test_42():
+    crest = "https://r2.thesportsdb.com/images/media/team/badge/arsenal.png"
+    lookups = []
+
+    def fake_find_team(name):
+        lookups.append(name)
+        if "evil" in name.lower():
+            return {"strTeam": name, "strBadge": "https://evil.example/x.png"}
+        return {"strTeam": "Arsenal", "strBadge": crest}
+
+    with patched(match_schedule, find_team=fake_find_team), \
+            patched(stadium_fixtures, team_badge=real_team_badge):
+        chatbot, session = fresh_submit("I'm visiting Emirates Stadium, and I support Arsenal FC.")
+        page = agent.chat_html(chatbot, session)
+        agent.on_submit("I'm visiting Emirates Stadium, and I support Arsenal FC.", chatbot, session)
+        repeat_lookups = len(lookups)
+        bad = agent.new_session()
+        bad_chat = agent.on_submit("I'm visiting Evil Park, and I support Evil United.", [], bad)[0]
+        bad_page = agent.chat_html(bad_chat, bad)
+    passed = (
+            session["team_badge"] == crest
+            and f'class="ss-avatar__crest" src="{crest}"' in page
+            and repeat_lookups == 1                       # same team: no second lookup
+            and bad["team_badge"] == "" and "ss-avatar__crest" not in bad_page
+    )
+    return passed, {"badge": session.get("team_badge"), "lookups": lookups}
+
+
 # ---------------------------------------------------------
 # Test dataset
 # ---------------------------------------------------------
@@ -1078,6 +1112,7 @@ TESTS = [
     (39, "API-Football backup for unknown team", "Edge case", test_39),
     (40, "Kick-off in stadium's local time zone", "Normal", test_40),
     (41, "Itinerary offered as a PDF download", "Normal", test_41),
+    (42, "Team crest as visitor avatar", "Normal", test_42),
 ]
 
 

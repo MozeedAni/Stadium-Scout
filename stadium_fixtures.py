@@ -53,7 +53,7 @@ from datetime import date as date_cls, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote_plus, urlencode
+from urllib.parse import quote_plus, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
 try:
@@ -800,6 +800,47 @@ def team_schedule(name: str) -> Dict[str, Any]:
         guard.log(f"[Team schedule warning] {exc!r}")
         result["error"] = "The fixture lookup failed unexpectedly."
     return result
+
+
+# ---------------------------------------------------------------------------
+# Team crests (shown as the visitor's avatar in the chat)
+# ---------------------------------------------------------------------------
+
+# Crest images are only ever taken from these APIs' own image hosts, over https,
+# never from anything the visitor typed.
+BADGE_HOSTS = ("thesportsdb.com", "api-sports.io")
+
+
+def safe_badge_url(url: str) -> str:
+    """The URL if it is an https image on a trusted host, else ""."""
+    try:
+        parts = urlsplit((url or "").strip())
+    except ValueError:
+        return ""
+    host = (parts.hostname or "").lower()
+    trusted = any(host == h or host.endswith("." + h) for h in BADGE_HOSTS)
+    if parts.scheme != "https" or not trusted or parts.username or parts.password:
+        return ""
+    return urlunsplit(("https", parts.netloc.lower(), parts.path, parts.query, ""))
+
+
+def team_badge(name: str) -> str:
+    """Crest image URL for a team: TheSportsDB's badge, or API-Football's logo
+    when TheSportsDB doesn't know the team. "" if neither has one. Never raises."""
+    if not (name or "").strip():
+        return ""
+    try:
+        team = sportsdb.find_team(name)  # cached for a day (the game check uses it too)
+        return safe_badge_url(team.get("strBadge") or team.get("strTeamBadge") or "")
+    except sportsdb.TeamNotFound:
+        pass
+    except Exception:  # e.g. TheSportsDB busy: no crest this time
+        return ""
+    try:
+        found = find_team(name)
+    except Exception:
+        return ""
+    return safe_badge_url(((found or {}).get("team") or {}).get("logo") or "")
 
 
 def lookup_schedule(request: Dict[str, str]) -> Dict[str, Any]:

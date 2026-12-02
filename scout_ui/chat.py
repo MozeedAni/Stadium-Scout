@@ -393,7 +393,7 @@ _NEW_SESSION = (
 
 
 def _row(role: str, inner: str, *, proposal: bool = False, fresh: bool = False,
-         typing: bool = False) -> str:
+         typing: bool = False, avatar_url: str = "") -> str:
     classes = [f"ss-msg ss-msg--{role}"]
     if fresh:
         classes.append("ss-msg--fresh")
@@ -401,6 +401,11 @@ def _row(role: str, inner: str, *, proposal: bool = False, fresh: bool = False,
         classes.append("ss-msg--typing")
     bubble = "ss-bubble ss-bubble--proposal" if proposal else "ss-bubble"
     avatar = art.ICON_USER if role == "user" else ""
+    if role == "user" and avatar_url:
+        # The club crest sits over the default icon; if it fails to load,
+        # app.js removes it and the icon shows again.
+        avatar += (f'<img class="ss-avatar__crest" src="{html.escape(avatar_url, quote=True)}" '
+                   'alt="" loading="lazy" referrerpolicy="no-referrer">')
     return (
         f'<div class="{" ".join(classes)}">'
         f'<div class="ss-avatar ss-avatar--{role}" aria-hidden="true">{avatar}</div>'
@@ -417,6 +422,7 @@ def render_chat(
     exhausted: bool = False,
     status: str = "",
     fresh: int = 1,
+    avatar_url: str = "",
 ) -> str:
     """Render the conversation.
 
@@ -427,6 +433,7 @@ def render_chat(
     exhausted  the session hit a limit: offer a "Start a new session" button.
     status     short status line for screen readers.
     fresh      how many trailing messages fade in (the rest stay still).
+    avatar_url the visitor's club crest (already checked against trusted hosts).
     """
     messages = list(messages or [])
     last_bot = last_assistant_index(messages)
@@ -439,7 +446,7 @@ def render_chat(
 
         if is_user:
             rows.append(_row("user", f'<div class="ss-md">{_plain_html(text)}</div>',
-                             fresh=is_fresh))
+                             fresh=is_fresh, avatar_url=avatar_url))
             continue
 
         card = ""

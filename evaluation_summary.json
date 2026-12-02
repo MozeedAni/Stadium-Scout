@@ -1,9 +1,9 @@
 {
     "application": "Stadium Scout",
-    "evaluation_date": "2026-12-02T05:47:21.753782",
-    "test_cases": 41,
+    "evaluation_date": "2026-12-02T05:52:02.266162",
+    "test_cases": 42,
     "runs_per_test": 3,
-    "total_runs": 123,
+    "total_runs": 126,
     "pass_at_1": 1.0,
     "pass_power_k": 1.0,
     "pass_at_k": 1.0,
@@ -992,6 +992,30 @@
             "run": 3,
             "passed": true,
             "details": "{'pdf_bytes': 66470, 'file': 'stadium-scout-gtech-community-stadium-2026-12-02.pdf'}"
+        },
+        {
+            "test_id": 42,
+            "test_name": "Team crest as visitor avatar",
+            "category": "Normal",
+            "run": 1,
+            "passed": true,
+            "details": "{'badge': 'https://r2.thesportsdb.com/images/media/team/badge/arsenal.png', 'lookups': ['Arsenal FC', 'Evil United']}"
+        },
+        {
+            "test_id": 42,
+            "test_name": "Team crest as visitor avatar",
+            "category": "Normal",
+            "run": 2,
+            "passed": true,
+            "details": "{'badge': 'https://r2.thesportsdb.com/images/media/team/badge/arsenal.png', 'lookups': ['Arsenal FC', 'Evil United']}"
+        },
+        {
+            "test_id": 42,
+            "test_name": "Team crest as visitor avatar",
+            "category": "Normal",
+            "run": 3,
+            "passed": true,
+            "details": "{'badge': 'https://r2.thesportsdb.com/images/media/team/badge/arsenal.png', 'lookups': ['Arsenal FC', 'Evil United']}"
         }
     ]
 }

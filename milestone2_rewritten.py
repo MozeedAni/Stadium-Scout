@@ -228,6 +228,8 @@ def new_session() -> Dict[str, Any]:
         "abuse_strikes": 0,
         "ended": False,          # set after repeated abuse
         "visitor": None,         # hashed IP address, set by the UI
+        "team_badge": "",        # crest of the team the visitor supports (chat avatar)
+        "badge_team": "",        # the team that crest belongs to
     }
 
 
@@ -731,6 +733,10 @@ def reply_fixed(response: str, chatbot, session: Dict[str, Any], status: str):
     return chatbot, session, "", status, gr.update(interactive=False), gr.update(interactive=False)
 
 
+def _simple_name(name: str) -> str:
+    return " ".join((name or "").lower().split())
+
+
 def append_message(chatbot: List[Dict[str, str]], role: str, content: str):
     chatbot = list(chatbot or [])
     if role == "assistant":
@@ -860,6 +866,12 @@ def on_submit(
             chatbot = append_message(chatbot, "assistant", response)
             session["history"].append({"role": "assistant", "content": response})
             return chatbot, session, "", "Tool-call limit reached.", gr.update(interactive=False),gr.update(interactive=False)
+
+        # The supported team's crest becomes the visitor's chat avatar (looked
+        # up once per team; TheSportsDB's lookup is shared with the game check).
+        if _simple_name(trip["team"]) != session.get("badge_team"):
+            session["team_badge"] = game_check.team_badge(trip["team"])
+            session["badge_team"] = _simple_name(trip["team"])
 
         # Research is a read-only tool and is called by deterministic Python routing.
         session["tool_calls"] += 1
@@ -1245,6 +1257,7 @@ def chat_html(chatbot, session, status: str = "", **options) -> str:
         pending=session.get("pending_search"),
         exhausted=session_exhausted(session),
         status=status,
+        avatar_url=game_check.safe_badge_url(session.get("team_badge") or ""),
         **options,
     )
 

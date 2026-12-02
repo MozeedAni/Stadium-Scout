@@ -668,6 +668,22 @@ body {
   height: 32u;
 }
 
+.ss-avatar--user {
+  position: relative;
+  overflow: hidden;
+}
+
+/* The visitor's club crest, over the default icon. */
+.ss-avatar__crest {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 9u;
+  object-fit: contain;
+  background: #051f14;
+}
+
 .ss-avatar--bot {
   border: 2u solid #46ac75;
   background: #07130f var(--ss-ball) center / 88% no-repeat;
