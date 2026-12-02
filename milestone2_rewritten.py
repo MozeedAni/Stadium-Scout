@@ -4,7 +4,7 @@ Soccer Itinerary Agent — Milestone II
 A public-facing, read-only soccer travel assistant.
 
 Architecture:
-- Ollama (Llama 3.2 by default) writes responses; Python controls tool routing.
+- Google Gemini (gemini-3.8-flash by default) writes responses; Python controls tool routing.
 - DuckDuckGo searches for stadium/team context.
 - Google Maps finds nearby restaurants, bars, and attractions.
 - A visible human approval gate sits between preparing and executing a Maps search.
@@ -15,16 +15,16 @@ Architecture:
 Install:
     pip install -r requirements.txt
 
-Configure a .env file:
+Configure a .env file (on Hugging Face Spaces, add these as Secrets instead):
+    GEMINI_API_KEY=your_gemini_key
     GOOGLE_MAPS_API_KEY=your_google_maps_key
-    OLLAMA_MODEL=llama3.2:3b
-    OLLAMA_BASE_URL=http://localhost:11434
+    GEMINI_MODEL=gemini-3.8-flash      (optional)
 
 Run:
-    python milestone2.py
+    python milestone2_rewritten.py
 
 Public Gradio link:
-    SHARE=1 python milestone2.py
+    SHARE=1 python milestone2_rewritten.py
     (or set SHARE=1 in your environment)
 
 Safety:
@@ -43,12 +43,14 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from types import SimpleNamespace
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote_plus
 import gradio as gr
 from dotenv import load_dotenv
-from langchain_ollama import OllamaLLM
+from google import genai
+from google.genai import types as genai_types
 
 import match_schedule as schedule  # match fixtures and venues (TheSportsDB)
 import stadium_fixtures as game_check  # is there a game at the stadium that day? (API-Football)
@@ -77,8 +79,11 @@ except ImportError:
 
 load_dotenv()
 
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
-OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
+# How hard the model "thinks" before answering (minimal, low, medium, high).
+# Leave empty to use the model's default. Thinking tokens count as output.
+GEMINI_THINKING_LEVEL = os.getenv("GEMINI_THINKING_LEVEL", "low").strip().upper()
 GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "").strip()
 
 MAX_TURNS_PER_SESSION = int(os.getenv("MAX_TURNS_PER_SESSION", "12"))
@@ -90,10 +95,10 @@ MAX_HISTORY_MESSAGES = 4      # recent messages sent to the model (short prompts
 MAX_HISTORY_CHARS = 400       # each history message is cut to this length for the model
 MAX_RESEARCH_SNIPPETS = 3     # DuckDuckGo results sent to the model
 SNIPPET_CHARS = 200           # each snippet is cut to this length
-MAX_OUTPUT_TOKENS = 450
+MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "2048"))  # includes thinking tokens
 
 # Timeouts for outside calls (seconds), so one slow service can't hang a visitor.
-OLLAMA_TIMEOUT_SECONDS = float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "120"))
+GEMINI_TIMEOUT_SECONDS = float(os.getenv("GEMINI_TIMEOUT_SECONDS", "60"))
 MAPS_TIMEOUT_SECONDS = 20
 DUCKDUCKGO_TIMEOUT_SECONDS = 10
 
@@ -113,14 +118,47 @@ searches_per_visitor = guard.RateLimiter(MAX_SEARCHES_PER_VISITOR_PER_DAY, 86400
 game_checks_per_visitor = guard.RateLimiter(MAX_GAME_CHECKS_PER_VISITOR_PER_DAY, 86400)
 maps_budget = guard.DailyBudget(MAX_MAPS_SEARCHES_PER_DAY)
 
-# Initialize Ollama once. Conversation history itself is NOT global.
-llm = OllamaLLM(
-    model=OLLAMA_MODEL,
-    base_url=OLLAMA_BASE_URL,
-    temperature=0.2,
-    num_predict=MAX_OUTPUT_TOKENS,
-    client_kwargs={"timeout": OLLAMA_TIMEOUT_SECONDS},
-)
+
+
+class GeminiLLM:
+    """Calls the Gemini API. generate() answers in the same shape as LangChain's
+    LLM.generate() (result.generations[0][0].text / .generation_info), so the
+    rest of the app and the evaluation fakes don't depend on the provider."""
+
+    def __init__(self, api_key: str, model: str):
+        self.model = model
+        self.client = None
+        if api_key:
+            self.client = genai.Client(
+                api_key=api_key,
+                http_options=genai_types.HttpOptions(timeout=int(GEMINI_TIMEOUT_SECONDS * 1000)),
+            )
+        options: Dict[str, Any] = {"temperature": 0.2, "max_output_tokens": MAX_OUTPUT_TOKENS}
+        if GEMINI_THINKING_LEVEL:
+            options["thinking_config"] = genai_types.ThinkingConfig(thinking_level=GEMINI_THINKING_LEVEL)
+        self.config = genai_types.GenerateContentConfig(**options)
+
+    def generate(self, prompts: List[str]) -> SimpleNamespace:
+        if self.client is None:
+            raise RuntimeError("GEMINI_API_KEY is not set.")
+        response = self.client.models.generate_content(
+            model=self.model, contents=prompts[0], config=self.config,
+        )
+        text = response.text or ""
+        if not text.strip():
+            reason = response.candidates[0].finish_reason if response.candidates else "no candidates"
+            raise RuntimeError(f"Gemini returned no text (finish reason: {reason}).")
+        usage = response.usage_metadata
+        info = {
+            "prompt_tokens": getattr(usage, "prompt_token_count", None),
+            "output_tokens": getattr(usage, "candidates_token_count", None),
+            "thinking_tokens": getattr(usage, "thoughts_token_count", None),
+        }
+        return SimpleNamespace(generations=[[SimpleNamespace(text=text, generation_info=info)]])
+
+
+# Initialize Gemini once. Conversation history itself is NOT global.
+llm = GeminiLLM(GEMINI_API_KEY, GEMINI_MODEL)
 
 gmaps = None
 if GOOGLE_MAPS_API_KEY and googlemaps is not None:
@@ -154,8 +192,8 @@ def trim_history(history: List[Dict[str, str]]) -> List[Dict[str, str]]:
 
 # ---------------------------------------------------------------------------
 # Step timings: one line per request in the terminal, e.g.
-#   [timing] approve: total 9.84s | maps 0.61s | ollama 9.21s (load 0.02s,
-#   read prompt 1.10s / 1180 tok, write 8.07s / 290 tok @ 35.9 tok/s)
+#   [timing] approve: total 3.84s | maps 0.61s | gemini 3.21s
+#   (prompt 1180 tok, output 290 tok, thinking 120 tok)
 # Set TIMING=0 to turn it off.
 # ---------------------------------------------------------------------------
 
@@ -185,23 +223,20 @@ class StepTimer:
             print(f"[timing] {self.label}: total {total:.2f}s | " + " | ".join(self.steps), flush=True)
 
 
-def ollama_breakdown(info: Dict[str, Any]) -> str:
-    """Ollama's own split of a call (it reports nanoseconds): load, read, write."""
-    if not info or "eval_duration" not in info:
-        return ""
-    sec = lambda key: (info.get(key) or 0) / 1e9
-    written, write_s = info.get("eval_count") or 0, sec("eval_duration")
-    speed = f" @ {written / write_s:.1f} tok/s" if write_s else ""
-    return (f"load {sec('load_duration'):.2f}s, "
-            f"read prompt {sec('prompt_eval_duration'):.2f}s / {info.get('prompt_eval_count', 0)} tok, "
-            f"write {write_s:.2f}s / {written} tok{speed}")
+def token_breakdown(info: Dict[str, Any]) -> str:
+    """Token counts Gemini reports for a call: prompt, output and thinking."""
+    parts = [f"{label} {info[key]} tok"
+             for key, label in (("prompt_tokens", "prompt"), ("output_tokens", "output"),
+                                ("thinking_tokens", "thinking"))
+             if info and info.get(key)]
+    return ", ".join(parts)
 
 
 # ---------------------------------------------------------------------------
 # Input parsing
 # ---------------------------------------------------------------------------
 
-def parse_trip_request(message: str) -> Optional[Dict[str, Any]]:
+def parse_trip_request(message: str) -> Optional[dict]:
     """
     Parse common natural-language requests such as:
       "I am visiting Emirates Stadium, and I support Arsenal FC"
@@ -461,13 +496,12 @@ def google_maps_food_near_stadium(
 
 
 # ---------------------------------------------------------------------------
-# Ollama response generation
+# Gemini response generation
 # ---------------------------------------------------------------------------
 
-# Kept short on purpose: reading a long prompt is often the slowest part on a
-# laptop. Fixture facts and the matchday timeline are worked out in Python and
+# Kept short on purpose: shorter prompts are faster and cheaper. Fixture facts and the matchday timeline are worked out in Python and
 # arrive in the research section, so the model only has to describe places.
-# Keep this text identical between calls: Ollama can reuse the unchanged start.
+# Keep this text identical between calls: Gemini can cache the unchanged start.
 SYSTEM_PROMPT = """You are Stadium Scout, a friendly soccer travel guide who writes matchday itineraries.
 
 Rules:
@@ -520,17 +554,15 @@ Task: {task}
 """
     began = time.perf_counter()
     try:
-        # generate() instead of invoke(): same call, but it also returns
-        # Ollama's timing details (generation_info).
         generation = llm.generate([prompt]).generations[0][0]
         if timer:
-            timer.add("ollama", time.perf_counter() - began,
-                      ollama_breakdown(generation.generation_info or {}))
+            timer.add("gemini", time.perf_counter() - began,
+                      token_breakdown(generation.generation_info or {}))
         return generation.text.strip()
     except Exception as exc:
         if timer:
-            timer.add("ollama (failed)", time.perf_counter() - began)
-        guard.log(f"[Ollama warning] {exc!r}")  # details stay in the terminal
+            timer.add("gemini (failed)", time.perf_counter() - began)
+        guard.log(f"[Gemini warning] {exc!r}")  # details stay in the terminal
         return (
             "I couldn't reach the language model just now, so I can't write the "
             "itinerary. Please try again in a moment."
@@ -608,7 +640,7 @@ def visitor_key(session: Dict[str, Any]) -> str:
     return session.get("visitor") or session.get("session_id") or "anonymous"
 
 
-def fixture_expectation(check: Optional[Dict[str, Any]], planned_match: Optional[Dict[str, Any]],
+def fixture_expectation(check: Optional[dict], planned_match: Optional[dict],
                         visit_time: Optional[str]) -> Dict[str, Any]:
     """What the itinerary may say about a game, from the fixture check (not the model).
 
@@ -664,7 +696,7 @@ def append_message(chatbot: List[Dict[str, str]], role: str, content: str):
 def on_submit(
     message: str,
     chatbot: List[Dict[str, str]],
-    session: Optional[Dict[str, Any]],
+    session: Optional[dict],
 ):
     session = session or new_session()
     session["last_activity"] = time.time()
@@ -851,7 +883,7 @@ def on_submit(
             }
 
         # No language model here: this reply only reports the game check and
-        # asks for approval, so it is built in Python (saves one Ollama call per
+        # asks for approval, so it is built in Python (saves one Gemini call per
         # trip). The itinerary itself is written after the visitor approves.
         # Repeat the date as understood, so a misread date is caught before Approve.
         when_text = ""
@@ -929,7 +961,7 @@ def on_submit(
 
 def on_approve(
     chatbot: List[Dict[str, str]],
-    session: Optional[Dict[str, Any]],
+    session: Optional[dict],
 ):
     session = session or new_session()
     chatbot = list(chatbot or [])
@@ -998,7 +1030,7 @@ def on_approve(
         status_message = f"Search completed: {len(places)} places found."
 
     else:
-        # Show the actual Maps response instead of hiding it behind Ollama.
+        # Show the actual Maps response instead of hiding it behind Gemini.
         answer = (
             "**Google Maps did not return any places.**\n\n"
             f"**Diagnostic information:**\n\n{results_text}\n\n"
@@ -1064,7 +1096,7 @@ def check_itinerary(reply: str, pending: Dict[str, Any], maps_text: str) -> str:
 
 def on_reject(
     chatbot: List[Dict[str, str]],
-    session: Optional[Dict[str, Any]],
+    session: Optional[dict],
 ):
     session = session or new_session()
     chatbot = list(chatbot or [])
@@ -1107,24 +1139,11 @@ BLOCKS_OPTIONS, LAUNCH_OPTIONS = ui.page_options(theme=custom_theme)
 
 
 def agent_status() -> Tuple[str, str]:
-    """Is Ollama reachable, and is the configured model installed?"""
-    try:
-        with urlopen(f"{OLLAMA_BASE_URL.rstrip('/')}/api/tags", timeout=2) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except Exception:
-        return "offline", f"Cannot reach Ollama at {OLLAMA_BASE_URL}."
-
-    installed = set()
-    for model in payload.get("models", []):
-        installed.update({model.get("name", ""), model.get("model", "")})
-    wanted = OLLAMA_MODEL if ":" in OLLAMA_MODEL else f"{OLLAMA_MODEL}:latest"
-    if wanted in installed:
-        return "online", f"Ollama is running with {OLLAMA_MODEL}."
-    return (
-        "warning",
-        f"Ollama is running, but '{OLLAMA_MODEL}' is not installed. "
-        f"Run: ollama pull {OLLAMA_MODEL}",
-    )
+    """Is the Gemini API configured? (No test call: that would cost a request
+    on every page load.)"""
+    if llm.client is None:
+        return "offline", "GEMINI_API_KEY is not set, so the itinerary writer is off."
+    return "online", f"Connected to Google Gemini ({GEMINI_MODEL})."
 
 
 def session_exhausted(session: Dict[str, Any]) -> bool:

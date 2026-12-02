@@ -3,7 +3,7 @@
 Stadium Scout — Milestone II Evaluation Harness
 
 Runs 38 test cases, 3 times each.
-External services (DuckDuckGo, Google Maps, fixture APIs, Ollama) are mocked
+External services (DuckDuckGo, Google Maps, fixture APIs, Gemini) are mocked
 to make the tests repeatable. Tests 12-25 cover the guardrails: prompt
 injection, visitor input checks and checks on what the model writes.
 Tests 26-38 cover abuse handling, rate limits and costs, and secrets.
@@ -427,7 +427,7 @@ class CallCounter:
 
 
 class FakeLLM:
-    """Stands in for Ollama: records each prompt and returns a set reply."""
+    """Stands in for Gemini: records each prompt and returns a set reply."""
 
     def __init__(self, reply="- 1:00 PM — Lunch nearby"):
         self.prompts = []
@@ -869,20 +869,20 @@ def test_34():
     return passed, shown[-120:]
 
 
-# TEST 35: An Ollama failure shows a plain message, not technical details
+# TEST 35: A Gemini failure shows a plain message, not technical details
 def test_35():
     class BrokenLLM:
         def generate(self, prompts):
-            raise ConnectionError(f"http://localhost:11434/api/generate?key={FAKE_KEY} refused")
+            raise ConnectionError(f"https://generativelanguage.googleapis.com/v1beta/models?key={FAKE_KEY} refused")
 
     logged = io.StringIO()
     with env(GOOGLE_MAPS_API_KEY=FAKE_KEY), patched(agent, llm=BrokenLLM()), redirect_stdout(logged):
         reply = real_generate_reply("Write the itinerary.", [])
     passed = (
             "couldn't reach the language model" in reply
-            and "localhost" not in reply and FAKE_KEY not in reply
+            and "googleapis" not in reply and FAKE_KEY not in reply
             and FAKE_KEY not in logged.getvalue()               # the log is redacted too
-            and "Ollama warning" in logged.getvalue()
+            and "Gemini warning" in logged.getvalue()
     )
     return passed, {"reply": reply, "log": logged.getvalue().strip()[:120]}
 
@@ -985,7 +985,7 @@ TESTS = [
     (32, "API-Football daily budget", "Edge case", test_32),
     (33, "TheSportsDB throttle", "Edge case", test_33),
     (34, "API key hidden in Maps error", "Adversarial", test_34),
-    (35, "Ollama failure hides details", "Edge case", test_35),
+    (35, "Gemini failure hides details", "Edge case", test_35),
     (36, "Keys removed from logs", "Adversarial", test_36),
     (37, "Visitor IP stored as hash", "Normal", test_37),
     (38, "Game checks per visitor per day", "Edge case", test_38),

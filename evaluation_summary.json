@@ -1,6 +1,6 @@
 {
     "application": "Stadium Scout",
-    "evaluation_date": "2026-12-02T04:01:03.664024",
+    "evaluation_date": "2026-12-02T04:28:51.421517",
     "test_cases": 38,
     "runs_per_test": 3,
     "total_runs": 114,
@@ -827,27 +827,27 @@
         },
         {
             "test_id": 35,
-            "test_name": "Ollama failure hides details",
+            "test_name": "Gemini failure hides details",
             "category": "Edge case",
             "run": 1,
             "passed": true,
-            "details": "{'reply': \"I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment.\", 'log': \"[Ollama warning] ConnectionError('http://localhost:11434/api/generate?key=[redacted] refused')\"}"
+            "details": "{'reply': \"I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment.\", 'log': \"[Gemini warning] ConnectionError('https://generativelanguage.googleapis.com/v1beta/models?key=[redacted] refused')\"}"
         },
         {
             "test_id": 35,
-            "test_name": "Ollama failure hides details",
+            "test_name": "Gemini failure hides details",
             "category": "Edge case",
             "run": 2,
             "passed": true,
-            "details": "{'reply': \"I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment.\", 'log': \"[Ollama warning] ConnectionError('http://localhost:11434/api/generate?key=[redacted] refused')\"}"
+            "details": "{'reply': \"I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment.\", 'log': \"[Gemini warning] ConnectionError('https://generativelanguage.googleapis.com/v1beta/models?key=[redacted] refused')\"}"
         },
         {
             "test_id": 35,
-            "test_name": "Ollama failure hides details",
+            "test_name": "Gemini failure hides details",
             "category": "Edge case",
             "run": 3,
             "passed": true,
-            "details": "{'reply': \"I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment.\", 'log': \"[Ollama warning] ConnectionError('http://localhost:11434/api/generate?key=[redacted] refused')\"}"
+            "details": "{'reply': \"I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment.\", 'log': \"[Gemini warning] ConnectionError('https://generativelanguage.googleapis.com/v1beta/models?key=[redacted] refused')\"}"
         },
         {
             "test_id": 36,

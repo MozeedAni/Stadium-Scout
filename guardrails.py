@@ -485,7 +485,8 @@ def wait_text(seconds: int) -> str:
 # 6. Secrets and privacy
 # ---------------------------------------------------------------------------
 
-SECRET_ENV_VARS = ("GOOGLE_MAPS_API_KEY", "API_FOOTBALL_API_KEY", "THESPORTSDB_API_KEY")
+SECRET_ENV_VARS = ("GOOGLE_MAPS_API_KEY", "API_FOOTBALL_API_KEY", "THESPORTSDB_API_KEY",
+                   "GEMINI_API_KEY", "GOOGLE_API_KEY")
 
 # key=..., apikey=..., "x-apisports-key": "...", Google-style keys, /json/<key>/ paths.
 _SECRET_PATTERNS = (

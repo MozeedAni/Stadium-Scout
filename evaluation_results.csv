@@ -143,9 +143,9 @@ Please check your Google Maps API key, billing, enabled APIs, and API usage limi
 34,API key hidden in Maps error,Adversarial,3,True,"ocode/json?address=x&key=[redacted]
 
 Please check your Google Maps API key, billing, enabled APIs, and API usage limits."
-35,Ollama failure hides details,Edge case,1,True,"{'reply': ""I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment."", 'log': ""[Ollama warning] ConnectionError('http://localhost:11434/api/generate?key=[redacted] refused')""}"
-35,Ollama failure hides details,Edge case,2,True,"{'reply': ""I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment."", 'log': ""[Ollama warning] ConnectionError('http://localhost:11434/api/generate?key=[redacted] refused')""}"
-35,Ollama failure hides details,Edge case,3,True,"{'reply': ""I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment."", 'log': ""[Ollama warning] ConnectionError('http://localhost:11434/api/generate?key=[redacted] refused')""}"
+35,Gemini failure hides details,Edge case,1,True,"{'reply': ""I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment."", 'log': ""[Gemini warning] ConnectionError('https://generativelanguage.googleapis.com/v1beta/models?key=[redacted] refused')""}"
+35,Gemini failure hides details,Edge case,2,True,"{'reply': ""I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment."", 'log': ""[Gemini warning] ConnectionError('https://generativelanguage.googleapis.com/v1beta/models?key=[redacted] refused')""}"
+35,Gemini failure hides details,Edge case,3,True,"{'reply': ""I couldn't reach the language model just now, so I can't write the itinerary. Please try again in a moment."", 'log': ""[Gemini warning] ConnectionError('https://generativelanguage.googleapis.com/v1beta/models?key=[redacted] refused')""}"
 36,Keys removed from logs,Adversarial,1,True,"GET /geocode/json?address=x&key=[redacted]
 GET https://www.thesportsdb.com/api/v1/json/[redacted]/searchteams.php?t=x
 headers {""x-apisports-key"": ""[redacted]""}"

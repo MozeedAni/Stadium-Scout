@@ -1,2 +1,51 @@
+---
+title: Stadium Scout
+emoji: ⚽
+colorFrom: green
+colorTo: gray
+sdk: gradio
+sdk_version: 6.33.0
+python_version: "3.11"
+app_file: milestone2_rewritten.py
+pinned: false
+---
+
 # Stadium-Scout
-AI Agent for  occer stadium iternaries
+AI agent for soccer stadium itineraries. This branch (`gemini-hf-spaces`)
+uses the Google Gemini API instead of a local Ollama model, so it can run on
+Hugging Face Spaces.
+
+## Run locally
+
+    python3 -m venv .venv
+    .venv/bin/pip install -r requirements.txt
+    .venv/bin/python milestone2_rewritten.py
+
+Put your keys in a `.env` file (it is git-ignored):
+
+    GEMINI_API_KEY=...          # https://aistudio.google.com/apikey
+    GOOGLE_MAPS_API_KEY=...
+    API_FOOTBALL_API_KEY=...    # optional: game checks
+    THESPORTSDB_API_KEY=...     # optional: defaults to the free test key
+
+Optional settings: `GEMINI_MODEL` (default `gemini-3.8-flash`),
+`GEMINI_THINKING_LEVEL` (`minimal`, `low`, `medium`, `high`; default `low`;
+empty uses the model's default), `GEMINI_MAX_OUTPUT_TOKENS` (default 2048),
+`GEMINI_TIMEOUT_SECONDS` (default 60).
+
+## Deploy to Hugging Face Spaces
+
+1. Create a new Space with the **Gradio** SDK.
+2. In the Space's **Settings → Variables and secrets**, add `GEMINI_API_KEY`,
+   `GOOGLE_MAPS_API_KEY` and (optionally) `API_FOOTBALL_API_KEY` as
+   **Secrets**. Also add a `VISITOR_ID_SALT` secret (any random string).
+3. Upload the code with the `hf` CLI (it handles the images for you). The
+   excludes keep your local key files and virtualenv off the Space:
+
+       hf auth login
+       hf upload YOUR_USERNAME/stadium-scout . --repo-type=space \
+         --exclude "*.env" ".env" ".venv/*" "__pycache__/*" "*.bak" \
+                   ".idea/*" ".claude/*" "milestone1/*" "Stadium Scout Git/*" "*.docx"
+
+The YAML block at the top of this file tells Spaces to run
+`milestone2_rewritten.py` with Gradio 6.33.
