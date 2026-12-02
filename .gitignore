@@ -240,3 +240,4 @@ __pycache__/
 # IDE settings and backups
 .idea/
 *.bak
+.claude/
