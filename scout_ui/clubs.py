@@ -8,9 +8,10 @@ Update this list when clubs are promoted or relegated.
 
 from __future__ import annotations
 
+import difflib
 import re
 import unicodedata
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 # (league, team, stadium with city, primary colour, secondary colour)
 CLUBS: Tuple[Tuple[str, str, str, str, str], ...] = (
@@ -126,15 +127,80 @@ def _key(name: str) -> str:
     return " ".join(w for w in re.findall(r"[a-z0-9]+", plain) if w not in _FILLER)
 
 
-def find_club(name: str) -> Optional[Tuple[str, str, str, str, str]]:
-    """The club a visitor means by `name`, or None if it isn't one of these
-    clubs or could be more than one ("Madrid", "Manchester")."""
+Club = Tuple[str, str, str, str, str]
+# How close a misspelling must be (difflib ratio, 0-1) to count as a club.
+SPELLING_CUTOFF = 0.85
+# Words shorter than this aren't matched on their own ("City", "Real").
+MIN_WORD = 5
+
+
+def match_club(name: str) -> Tuple[Optional[Club], str]:
+    """(club, how) for the club a visitor means, or (None, "").
+
+    how: "exact" (the club's name, with or without FC and the like),
+         "part" (a distinctive part of it: "Arsenal", "Milan"),
+         "alias" (an everyday name: "Spurs"),
+         "spelling" (a close misspelling: "Barcalona").
+    Ambiguous names ("Madrid", "Manchester") match nothing."""
     key = _key(name)
     if not key:
-        return None
-    alias = {_key(a): team for a, team in ALIASES.items()}.get(key)
-    exact = [c for c in CLUBS if _key(c[1]) == key or c[1] == alias]
+        return None, ""
+    exact = [c for c in CLUBS if _key(c[1]) == key]
     if exact:
-        return exact[0]
+        return exact[0], "exact"
+    aliases = {_key(a): team for a, team in ALIASES.items()}
+    if key in aliases:
+        return next(c for c in CLUBS if c[1] == aliases[key]), "alias"
     partial = [c for c in CLUBS if re.search(rf"\b{re.escape(key)}\b", _key(c[1]))]
-    return partial[0] if len(partial) == 1 else None
+    if len(partial) == 1:
+        return partial[0], "part"
+    if partial or len(key) < 4:
+        return None, ""
+    return _spelling_match(key), "spelling"
+
+
+def _spelling_match(key: str) -> Optional[Club]:
+    """The one club whose name, distinctive word or alias is spelled close to
+    `key`, or None (no close match, or more than one club)."""
+    targets: List[Tuple[str, Club]] = []
+    for club in CLUBS:
+        club_key = _key(club[1])
+        targets.append((club_key, club))
+        targets += [(word, club) for word in club_key.split() if len(word) >= MIN_WORD]
+    targets += [(_key(alias), next(c for c in CLUBS if c[1] == team))
+                for alias, team in ALIASES.items() if len(_key(alias)) >= MIN_WORD]
+    close = {club for target, club in targets
+             if difflib.SequenceMatcher(None, key, target).ratio() >= SPELLING_CUTOFF}
+    return close.pop() if len(close) == 1 else None
+
+
+def find_club(name: str) -> Optional[Club]:
+    """The club a visitor means by `name`, or None (see match_club)."""
+    return match_club(name)[0]
+
+
+# The few clubs TheSportsDB lists under another name (its search can't find
+# them by the names above; checked December 2026). Nottingham Forest isn't on
+# TheSportsDB at all: its crest and fixtures come from API-Football instead.
+LOOKUP_NAMES = {
+    "Brighton & Hove Albion": "Brighton and Hove Albion",
+    "Hamburger SV": "Hamburg",
+    "Athletic Club": "Athletic Bilbao",
+    "Como 1907": "Como",
+}
+
+
+def correct_team(name: str) -> Tuple[str, str]:
+    """(team name to use, note for the visitor).
+
+    A misspelling or everyday name becomes the club's proper name, so the
+    fixture, crest and colour lookups find it ("fc barcalona" -> "FC Barcelona"),
+    and clubs TheSportsDB knows by another name get that name ("Athletic Club"
+    -> "Athletic Bilbao"). The note says so. Other names are kept as typed."""
+    club, how = match_club(name)
+    if not club:
+        return name, ""
+    target = LOOKUP_NAMES.get(club[1], club[1] if how in ("alias", "spelling") else name.strip())
+    if target.strip().lower() == name.strip().lower():
+        return name, ""
+    return target, f"I took \u201c{name.strip()}\u201d to mean **{target}**."

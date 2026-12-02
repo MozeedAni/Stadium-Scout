@@ -131,8 +131,13 @@ _SUFFIX = re.compile(r"\s+(?:a\.?f\.?c|f\.?c|c\.?f|s\.?c)\.?$", re.IGNORECASE)
 # Club-type words in front of a name: "FC Barcelona", "AC Milan", "1. FC Köln",
 # "SS Lazio". TheSportsDB and API-Football often list the club without them.
 _PREFIX = re.compile(
-    r"^(?:1\.?\s*)?(?:a\.?f\.?c|f\.?c|c\.?f|s\.?c|a\.?c|a\.?s|s\.?s\.?c?|u\.?s|r\.?c\.?d|"
+    r"^(?:1\.?\s*)?(?:a\.?f\.?c|a\.?c\.?f|f\.?c|c\.?f|s\.?c|a\.?c|a\.?s|s\.?s\.?c?|u\.?s|r\.?c\.?d|"
     r"c\.?a|u\.?d|t\.?s\.?g|v\.?f\.?[bl]|f\.?s\.?v|r\.?b)\.?\s+(?=\S)", re.IGNORECASE)
+
+
+# Women's, youth and reserve sides ("Brighton WFC", "Como 1907 Women", "Real Madrid B").
+_NOT_FIRST_TEAM = re.compile(r"\b(?:women|womens|ladies|wfc|lfc|u\d{2}|ii|b|reserves?|youth)\b"
+                             r"|-[a-z]{2}$", re.IGNORECASE)
 
 
 def plain_club_name(name: str) -> str:
@@ -261,7 +266,11 @@ def find_team(name: str) -> Dict[str, Any]:
             if wanted in {_simplify(n) for n in names if n.strip()}:
                 return team
         for team in soccer:
-            if fallback is None and wanted and wanted in _simplify(team.get("strTeam") or ""):
+            # A looser match ("Como 1907" in "Como 1907 Women") must be a first
+            # team, unless the visitor asked for a women's or youth side.
+            other_side = (_NOT_FIRST_TEAM.search(team.get("strTeam") or "")
+                          and not _NOT_FIRST_TEAM.search(name))
+            if fallback is None and wanted and not other_side and wanted in _simplify(team.get("strTeam") or ""):
                 fallback = team
     if fallback:
         return fallback

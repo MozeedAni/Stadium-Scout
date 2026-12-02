@@ -28,11 +28,12 @@ from .banner import list_images, random_banner_html
 from .chat import (
     last_assistant_index, render_chat, render_markdown, render_online, stamp_proposal,
 )
+from .clubs import correct_team
 from .markup import FEATURED_STADIUMS, FOOTER_HTML, HEADER_HTML, SIDEBAR_HTML, views_html
 from .theme import team_theme, theme_from_colours
 
 __all__ = [
-    "BANNER_PLACEHOLDER_HTML", "BOOT_JS", "CSS", "FEATURED_STADIUMS", "FOOTER_HTML",
+    "BANNER_PLACEHOLDER_HTML", "BOOT_JS", "CSS", "correct_team", "FEATURED_STADIUMS", "FOOTER_HTML",
     "HEAD", "HEADER_HTML", "PLAN_MESSAGE_JS", "SIDEBAR_HTML", "html", "last_assistant_index",
     "list_images",
     "page_options", "random_banner_html", "render_chat", "render_markdown",

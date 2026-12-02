@@ -340,6 +340,32 @@ def parse_trip_request(message: str) -> Optional[dict]:
     return None
 
 
+# "I support Arsenal", "I'm a Spurs fan", "My team is Juventus", "Team: Celtic":
+# the whole message names a team and nothing else (no stadium).
+_TEAM_ONLY = (
+    re.compile(r"^\s*(?:(?:hi|hey|hello)\b[\s,!.]*)?(?:i\s+(?:support|follow)|"
+               r"i(?:'m|\u2019m|\s+am)\s+(?:a\s+)?(?:fan|supporter)\s+of|"
+               r"my\s+(?:team|club)\s+is|team\s*:)\s+(.+?)\s*[.!]*\s*$", re.IGNORECASE),
+    re.compile(r"^\s*(?:(?:hi|hey|hello)\b[\s,!.]*)?i(?:'m|\u2019m|\s+am)\s+an?\s+(.+?)\s+"
+               r"(?:fan|supporter)\s*[.!]*\s*$", re.IGNORECASE),
+)
+
+
+# Words that aren't a team: "I support you", "My team is none".
+_NOT_A_TEAM = {"you", "u", "it", "them", "him", "her", "that", "this", "everyone", "everybody",
+               "nobody", "no one", "none", "no team", "nothing", "any", "anyone", "all", "both"}
+
+
+def parse_team_only(message: str) -> Optional[str]:
+    """The team in a message that only says which team the visitor supports."""
+    for pattern in _TEAM_ONLY:
+        found = pattern.match(message or "")
+        team = found.group(1).strip(" ,.") if found else ""
+        if len(team) >= 2 and team.lower() not in _NOT_A_TEAM:
+            return team
+    return None
+
+
 def looks_like_radius_change(message: str) -> Optional[int]:
     match = re.search(r"\b(\d{1,2})\s*(?:miles?|mi)\b", message, re.IGNORECASE)
     if match:
@@ -646,8 +672,10 @@ def answer_schedule_request(
     request: Dict[str, str],
     chatbot: List[Dict[str, Any]],
     session: Dict[str, Any],
+    note: str = "",
 ):
-    """Look up match fixtures (read-only) and reply with them."""
+    """Look up match fixtures (read-only) and reply with them. `note` (e.g. a
+    corrected team name) goes in front of the reply."""
     status = "Fixtures found."
     result: Dict[str, Any] = {"ok": False, "fixtures": []}
     if request.get("kind") == "error":
@@ -662,6 +690,9 @@ def answer_schedule_request(
         response = schedule.format_schedule(result)
         if not result.get("ok"):
             status = "Fixture lookup needs attention."
+
+    if note and request.get("kind") != "error":
+        response = f"*{note}*\n\n{response}"
 
     if session.get("pending_search"):
         # A new lookup replaces the Maps search that was waiting for approval.
@@ -746,6 +777,45 @@ def _simple_name(name: str) -> str:
     return " ".join((name or "").lower().split())
 
 
+def set_supported_team(session: Dict[str, Any], team: str) -> None:
+    """The supported team's crest becomes the visitor's chat avatar and its
+    colours the app's theme. Looked up once per team; TheSportsDB's team
+    record is cached and shared with the game check."""
+    if _simple_name(team) == session.get("badge_team"):
+        return
+    session["team_badge"] = game_check.team_badge(team)
+    session["badge_team"] = _simple_name(team)
+    # Team colours: clubs.py first, else TheSportsDB's (same cached record as the crest).
+    session["team_theme"] = (ui.team_theme(team)
+                             or ui.theme_from_colours(game_check.team_colours(team)))
+
+
+def answer_team_only(team: str, chatbot, session: Dict[str, Any]):
+    """"I support Arsenal": switch the crest and colours, then ask for the
+    stadium. No tool call is counted and nothing is searched."""
+    if not guard.valid_name(team, guard.MAX_TEAM_CHARS):
+        return reply_fixed(guard.BAD_NAME_REPLY, chatbot, session, "Name not accepted.")
+    team, note = ui.correct_team(team)
+    set_supported_team(session, team)
+    if session.get("team_theme"):
+        response = f"Nice, **{team}** it is! I've switched the app to their colours."
+    else:
+        response = (f"Nice, **{team}** it is! I couldn't find their colours, "
+                    "so the app stays green.")
+    if note:
+        response = f"*{note}*\n\n{response}"
+    response += ("\n\nTell me which stadium you're visiting (and the date, if you know it) "
+                 "and I'll plan your matchday.")
+    if session.get("pending_search"):
+        response += ("\n\nYour Google Maps search is still waiting: press **Approve** "
+                     "or **Reject**.")
+    chatbot = append_message(chatbot, "assistant", response)
+    session["history"].append({"role": "assistant", "content": response})
+    has_pending = bool(session.get("pending_search"))
+    return (chatbot, session, "", "Team set.",
+            gr.update(interactive=has_pending), gr.update(interactive=has_pending))
+
+
 def append_message(chatbot: List[Dict[str, str]], role: str, content: str):
     chatbot = list(chatbot or [])
     if role == "assistant":
@@ -824,7 +894,14 @@ def on_submit(
         names = [schedule_request.get(k) for k in ("team", "home", "away") if schedule_request.get(k)]
         if not all(guard.valid_name(n, guard.MAX_TEAM_CHARS) for n in names):
             return reply_fixed(guard.BAD_NAME_REPLY, chatbot, session, "Name not accepted.")
-        return answer_schedule_request(schedule_request, chatbot, session)
+        # Misspelt or everyday club names ("barcalona", "Spurs") -> the club's name.
+        notes = []
+        for k in ("team", "home", "away"):
+            if schedule_request.get(k):
+                schedule_request[k], note = ui.correct_team(schedule_request[k])
+                notes.append(note)
+        return answer_schedule_request(schedule_request, chatbot, session,
+                                       note=" ".join(n for n in notes if n))
 
     planned_match = None
     visit_date = visit_time = None
@@ -862,6 +939,8 @@ def on_submit(
         if not (guard.valid_name(trip["stadium"], stadium_limit)
                 and guard.valid_name(trip["team"], guard.MAX_TEAM_CHARS)):
             return reply_fixed(guard.BAD_NAME_REPLY, chatbot, session, "Name not accepted.")
+        # Misspelt or everyday club names ("barcalona", "Spurs") -> the club's name.
+        trip["team"], team_note = ui.correct_team(trip["team"])
 
         radius = trip["radius"]
         if radius > MAX_RADIUS_MILES or radius < 1:
@@ -876,14 +955,7 @@ def on_submit(
             session["history"].append({"role": "assistant", "content": response})
             return chatbot, session, "", "Tool-call limit reached.", gr.update(interactive=False),gr.update(interactive=False)
 
-        # The supported team's crest becomes the visitor's chat avatar (looked
-        # up once per team; TheSportsDB's lookup is shared with the game check).
-        if _simple_name(trip["team"]) != session.get("badge_team"):
-            session["team_badge"] = game_check.team_badge(trip["team"])
-            session["badge_team"] = _simple_name(trip["team"])
-            # Team colours: clubs.py first, else TheSportsDB's (same cached record as the crest).
-            session["team_theme"] = (ui.team_theme(trip["team"])
-                                     or ui.theme_from_colours(game_check.team_colours(trip["team"])))
+        set_supported_team(session, trip["team"])
 
         # Research is a read-only tool and is called by deterministic Python routing.
         session["tool_calls"] += 1
@@ -973,6 +1045,8 @@ def on_submit(
             "stadium. Check the search details and press **Approve** to continue; "
             "nothing is searched until you do. Then I'll write your itinerary."
         )
+        if team_note:
+            response = f"*{team_note}*\n\n{response}"
         if game_summary:
             # Shown as-is so the game check never depends on the language model.
             response = game_summary + "\n\n---\n\n" + response
@@ -998,6 +1072,11 @@ def on_submit(
             "Nothing is searched in Google Maps until you approve."
         )
         return chatbot, session, args, "Waiting for human approval.", gr.update(interactive=True) ,gr.update(interactive=True)
+
+    # "I support Arsenal" on its own: set the team's crest and colours.
+    team_only = parse_team_only(message)
+    if team_only:
+        return answer_team_only(team_only, chatbot, session)
 
     # If the visitor has an existing trip, support simple radius adjustment.
     radius = looks_like_radius_change(message)

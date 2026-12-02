@@ -1214,13 +1214,74 @@ def test_49():
         football = stadium_fixtures.find_team("FC Barcelona")
     names = {n: match_schedule.plain_club_name(n) for n in
              ("FC Barcelona", "AC Milan", "1. FC Köln", "Arsenal FC", "Real Madrid", "FC")}
+
+    # A loose match must be a first team: "Como 1907" is not "Como 1907 Women".
+    def only_women(endpoint, **params):
+        return {"teams": [{"strTeam": "Como 1907 Women", "strSport": "Soccer", "strTeamAlternate": ""}]}
+
+    with patched(match_schedule, _api=only_women, _cache={}):
+        try:
+            wrong_side = match_schedule.find_team("Como 1907")["strTeam"]
+        except match_schedule.TeamNotFound:
+            wrong_side = None
+    from scout_ui.clubs import correct_team
+    renamed = {n: correct_team(n)[0] for n in ("Athletic Club", "Hamburger SV", "Brighton", "Como 1907")}
     passed = (
             sportsdb_team == "Barcelona" and "Barcelona" in queries
             and (football or {}).get("team", {}).get("name") == "Barcelona" and searched == ["Barcelona"]
             and names == {"FC Barcelona": "Barcelona", "AC Milan": "Milan", "1. FC Köln": "Köln",
                           "Arsenal FC": "Arsenal", "Real Madrid": "Real Madrid", "FC": "FC"}
+            and wrong_side is None
+            and renamed == {"Athletic Club": "Athletic Bilbao", "Hamburger SV": "Hamburg",
+                            "Brighton": "Brighton and Hove Albion", "Como 1907": "Como"}
     )
     return passed, {"sportsdb": sportsdb_team, "queries": queries, "football": searched}
+
+
+# TEST 50: Misspelt club names are corrected (and the visitor is told); real other clubs are not
+def test_50():
+    from scout_ui.clubs import correct_team
+    fixed = {n: correct_team(n)[0] for n in ("fc barcalona", "Totenham", "Manchester Untied", "Spurs")}
+    kept = {n: correct_team(n)[0] for n in ("Arsenal", "Inter Miami", "Leicester City", "Celtic",
+                                           "Hertha Berlin", "Madrid", "Wrexham")}
+    chatbot, session = fresh_submit("I'm visiting Camp Nou, Barcelona, and I support fc barcalona.")
+    reply = last_message(chatbot)
+    looked_up = []
+    with patched(agent.game_check,
+                 lookup_schedule=lambda request: looked_up.append(request) or {"ok": False, "fixtures": []}):
+        schedule_chat, _session = fresh_submit("Schedule: Totenham")
+    passed = (
+            fixed == {"fc barcalona": "FC Barcelona", "Totenham": "Tottenham Hotspur",
+                      "Manchester Untied": "Manchester United", "Spurs": "Tottenham Hotspur"}
+            and all(kept[n] == n for n in kept)
+            and session["pending_search"]["team"] == "FC Barcelona"
+            and "to mean **fc barcelona**" in reply
+            and looked_up and looked_up[0].get("team") == "Tottenham Hotspur"
+            and "to mean **tottenham hotspur**" in last_message(schedule_chat)
+    )
+    return passed, {"fixed": fixed, "trip_team": session["pending_search"]["team"],
+                    "schedule": looked_up[:1]}
+
+
+# TEST 51: "I support Spurs" on its own sets the team's colours (no search, no tool call)
+def test_51():
+    chatbot, session = fresh_submit("I support Spurs")
+    page = agent.chat_html(chatbot, session)
+    misspelt_chat, misspelt = fresh_submit("I'm a fc barcalona fan")
+    not_team_chat, not_team = fresh_submit("I support you")
+    # With a trip already waiting for approval, naming a team keeps it.
+    trip_chat, trip_session = fresh_submit(UNDATED_TRIP)
+    trip_chat, trip_session = agent.on_submit("My team is Juventus", trip_chat, trip_session)[:2]
+    passed = (
+            session["team_theme"] and 'data-ss-theme="' in page
+            and session["tool_calls"] == 0 and not session.get("pending_search")
+            and "tottenham hotspur" in last_message(chatbot) and "colours" in last_message(chatbot)
+            and misspelt["team_theme"] and "to mean **fc barcelona**" in last_message(misspelt_chat)
+            and not not_team["team_theme"] and "colours" not in last_message(not_team_chat)
+            and trip_session.get("pending_search") and trip_session["team_theme"] != ""
+            and trip_session["badge_team"] == agent._simple_name("Juventus")
+    )
+    return passed, {"theme": session["team_theme"], "reply": last_message(chatbot)[:90]}
 
 
 # ---------------------------------------------------------
@@ -1276,7 +1337,9 @@ TESTS = [
     (46, "Directions links between stops", "Normal", test_46),
     (47, "Team colour theme", "Normal", test_47),
     (48, "TheSportsDB colours for other teams", "Edge case", test_48),
-    (49, "Club names with a prefix (FC Barcelona)", "Edge case", test_49),
+    (49, "Club names TheSportsDB lists differently", "Edge case", test_49),
+    (50, "Misspelt club names corrected", "Edge case", test_50),
+    (51, "Team named on its own sets colours", "Normal", test_51),
 ]
 
 
