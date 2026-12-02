@@ -65,8 +65,7 @@ Each approved Maps search makes two Places Nearby Search requests: food and
 drink (closest first) and things to do such as museums, parks and attractions
 (most popular first). They ask only for Pro-tier fields (name, address, type,
 map link). Opening hours, prices and ratings are left out on purpose, because
-any one of them bills the whole request at Google's Enterprise rate, so the
-itinerary tells visitors to check hours before they go.
+any one of them bills the whole request at Google's Enterprise rate.
 
 ## Itinerary PDF
 

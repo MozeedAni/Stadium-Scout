@@ -557,7 +557,7 @@ def google_maps_food_near_stadium(
 SYSTEM_PROMPT = """You are Stadium Scout, a friendly soccer travel guide who writes matchday itineraries.
 
 Rules:
-1. Only name venues, addresses and facts that appear in the research or Maps results below. Never invent places, ratings, opening hours, prices, travel times or distances. The Maps results have no hours or prices: for places where it matters, say "check hours before you go".
+1. Only name venues, addresses and facts that appear in the research or Maps results below. Never invent places, ratings, opening hours, prices, travel times or distances.
 2. If the research gives suggested times for the day, use exactly those times and that order. Never change or invent a kick-off time.
 3. If the kick-off is "time TBC", say so and do not guess a time.
 4. If there is no game that day, plan a non-matchday visit starting at the visitor's time.
@@ -1168,8 +1168,7 @@ def checked_plan(expect: Dict[str, Any], reason: str) -> str:
     lines = [f"*{reason}*", "", head]
     if expect.get("plan"):
         lines += [""] + [f"- {t} — {what}" for t, what in expect["plan"]]
-    lines += ["", "Choose food, drinks and things to do from the Google Maps places below, "
-              "and check their opening hours."]
+    lines += ["", "Choose food, drinks and things to do from the Google Maps places below."]
     return "\n".join(lines)
 
 

@@ -314,7 +314,7 @@ if __name__ == "__main__":
         "A relaxed day in Highbury before an evening kick-off.\n\n"
         "| Time | Activity | Location & Logistics |\n"
         "|---|---|---|\n"
-        "| 10:30 AM | Morning at the Arsenal Museum | Emirates Stadium · check hours before you go |\n"
+        "| 10:30 AM | Morning at the Arsenal Museum | Emirates Stadium |\n"
         "| **5:00 PM** | Dinner at The Tollington | 115 Hornsey Rd · book ahead |\n"
         "| 6:45 PM | Arrive at the stadium | Allow time for security |\n"
         "| 7:45 PM | Kick-off ⚽ | Emirates Stadium |\n\n"
