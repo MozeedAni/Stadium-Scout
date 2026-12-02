@@ -217,7 +217,23 @@ if (!window.stadiumScoutReady) {
   // Team colours: the chat carries the supported team's accent shades
   // (data-ss-theme="accent light pale deep"); without them the app is green.
   const THEME_VARS = ["--ss-accent", "--ss-accent-light", "--ss-accent-pale", "--ss-accent-deep"];
+  const GREEN_HUE = 142;          // hue of the default accent (#22c55e)
+  const GREEN_SATURATION = 0.71;  // and its saturation
   let appliedTheme = null;
+
+  // Hue and saturation of a "#rrggbb" colour (0-360, 0-1).
+  const hueAndSaturation = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const chroma = max - min;
+    const lightness = (max + min) / 2;
+    if (!chroma) return [0, 0];
+    const saturation = chroma / (1 - Math.abs(2 * lightness - 1));
+    let hue = max === r ? ((g - b) / chroma) % 6 : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4;
+    hue = (hue * 60 + 360) % 360;
+    return [hue, saturation];
+  };
   const applyTheme = () => {
     const app = document.getElementById("ss-app");
     if (!app) return;
@@ -231,6 +247,20 @@ if (!window.stadiumScoutReady) {
       if (valid) app.style.setProperty(name, shades[index]);
       else app.style.removeProperty(name);
     });
+    // The sidebar and header artwork are drawn in many greens: shift their
+    // hue (and saturation) towards the team colour instead of recolouring each.
+    if (valid) {
+      const [hue, saturation] = hueAndSaturation(shades[0]);
+      const shift = Math.round(((hue - GREEN_HUE + 540) % 360) - 180);
+      const strength = Math.min(1.4, Math.max(0.15, saturation / GREEN_SATURATION));
+      app.style.setProperty("--ss-hue-shift", shift + "deg");
+      app.style.setProperty("--ss-saturation", strength.toFixed(2));
+      app.dataset.ssThemed = "1";
+    } else {
+      app.style.removeProperty("--ss-hue-shift");
+      app.style.removeProperty("--ss-saturation");
+      delete app.dataset.ssThemed;
+    }
   };
 
   new MutationObserver((mutations) => {

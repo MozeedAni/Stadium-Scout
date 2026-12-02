@@ -69,6 +69,12 @@ body {
   --ss-accent-light: #6ee7a8;
   --ss-accent-pale: #b4f5d2;
   --ss-accent-deep: #19a556;
+  /* Page background: the glows behind the header and the base gradient. */
+  --ss-glow-top: rgb(6, 70, 40);
+  --ss-glow-bottom: rgb(8, 86, 48);
+  --ss-base-1: #010d07;
+  --ss-base-2: #01150c;
+  --ss-base-3: #01170d;
 
   position: fixed !important;
   inset: 0;
@@ -94,9 +100,18 @@ body {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   background:
-    radial-gradient(58% 34% at 82% 0%, rgba(6, 70, 40, .62) 0%, rgba(6, 70, 40, 0) 100%),
-    radial-gradient(48% 22% at 60% 100%, rgba(8, 86, 48, .5) 0%, rgba(8, 86, 48, 0) 100%),
-    linear-gradient(180deg, #010d07 0%, #01150c 34%, #01170d 100%) !important;
+    radial-gradient(58% 34% at 82% 0%, color-mix(in srgb, var(--ss-glow-top) 62%, transparent) 0%, transparent 100%),
+    radial-gradient(48% 22% at 60% 100%, color-mix(in srgb, var(--ss-glow-bottom) 50%, transparent) 0%, transparent 100%),
+    linear-gradient(180deg, var(--ss-base-1) 0%, var(--ss-base-2) 34%, var(--ss-base-3) 100%) !important;
+}
+
+/* With a team theme, the page background takes the team's darkest shade. */
+#ss-app[data-ss-themed] {
+  --ss-glow-top: color-mix(in srgb, var(--ss-accent-deep) 40%, black);
+  --ss-glow-bottom: color-mix(in srgb, var(--ss-accent-deep) 48%, black);
+  --ss-base-1: color-mix(in srgb, var(--ss-accent-deep) 5%, #010101);
+  --ss-base-2: color-mix(in srgb, var(--ss-accent-deep) 8%, #010101);
+  --ss-base-3: color-mix(in srgb, var(--ss-accent-deep) 9%, #010101);
 }
 
 #ss-app,
@@ -328,6 +343,15 @@ body {
 .ss-sidebar__spacer {
   flex: 1 1 21u;
   min-height: 8u;
+}
+
+/* Team colours: the sidebar and header artwork (many greens, much of it SVG)
+   follow the team's hue as a whole; app.js sets the shift and data-ss-themed.
+   The Online dot and the banner photos are left alone. */
+#ss-app[data-ss-themed] #ss-sidebar,
+#ss-app[data-ss-themed] .ss-header__frame,
+#ss-app[data-ss-themed] .ss-brand__logo {
+  filter: hue-rotate(var(--ss-hue-shift, 0deg)) saturate(var(--ss-saturation, 1));
 }
 
 /* Promo card */
