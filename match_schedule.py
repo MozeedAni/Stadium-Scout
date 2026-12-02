@@ -50,6 +50,10 @@ class ScheduleError(Exception):
     """A lookup problem worth showing to the visitor as-is."""
 
 
+class TeamNotFound(ScheduleError):
+    """TheSportsDB has no football team by that name (another source may)."""
+
+
 # ---------------------------------------------------------------------------
 # HTTP
 # ---------------------------------------------------------------------------
@@ -210,9 +214,9 @@ def parse_schedule_request(message: str) -> Optional[Dict[str, str]]:
 
 def parse_plan_match(message: str) -> Optional[str]:
     """Event ID from "Plan match 2494100: ..." (sent by the Plan this match button)."""
-    found = re.match(r"^\s*plan\s+(?:this\s+)?match\s*#?\s*(\d{4,10})\b",
+    found = re.match(r"^\s*plan\s+(?:this\s+)?match\s*#?\s*((?:af)?\d{4,10})\b",
                      message or "", re.IGNORECASE)
-    return found.group(1) if found else None
+    return found.group(1).lower() if found else None
 
 
 # ---------------------------------------------------------------------------
@@ -242,7 +246,7 @@ def find_team(name: str) -> Dict[str, Any]:
                 fallback = team
     if fallback:
         return fallback
-    raise ScheduleError(
+    raise TeamNotFound(
         f"I couldn't find a football team called “{name}” on TheSportsDB. "
         "Try the club's usual name, for example “Arsenal” or “Real Madrid”."
     )
@@ -361,7 +365,7 @@ def team_schedule(name: str, limit: int = MAX_FIXTURES) -> Dict[str, Any]:
 
     result: Dict[str, Any] = {
         "ok": bool(ordered), "kind": "team", "team": team_name, "fixtures": ordered,
-        "title": f"Upcoming fixtures for {team_name}",
+        "title": f"Upcoming fixtures for {team_name}", "source": "TheSportsDB",
     }
     if not ordered:
         result["error"] = (
@@ -417,6 +421,8 @@ def lookup(request: Dict[str, str]) -> Dict[str, Any]:
         if kind == "match":
             return match_on_date(request["home"], request["away"], request["date"])
         return {"ok": False, "fixtures": [], "error": request.get("error", "Unknown request.")}
+    except TeamNotFound as exc:
+        return {"ok": False, "fixtures": [], "error": str(exc), "team_not_found": True}
     except ScheduleError as exc:
         return {"ok": False, "fixtures": [], "error": str(exc)}
     except Exception as exc:  # unexpected data shape: report, don't crash the chat
@@ -474,7 +480,7 @@ def trip_request(fixture: Dict[str, Any], radius: int) -> Optional[str]:
 def fixture_context(fixture: Dict[str, Any]) -> str:
     """Facts given to the itinerary writer."""
     return (
-        "Confirmed fixture (TheSportsDB):\n"
+        f"Confirmed fixture ({fixture.get('source') or 'TheSportsDB'}):\n"
         f"- Match: {fixture.get('event')}\n"
         f"- Competition: {competition_text(fixture) or 'not listed'}\n"
         f"- Kick-off: {when_text(fixture)}\n"
@@ -488,7 +494,7 @@ def format_schedule(result: Dict[str, Any]) -> str:
     """Markdown version of a lookup result (chat history and plain clients)."""
     if not result.get("ok"):
         return result.get("error") or "No fixtures found."
-    lines = [f"**{result.get('title', 'Fixtures')}** (source: TheSportsDB)", ""]
+    lines = [f"**{result.get('title', 'Fixtures')}** (source: {result.get('source') or 'TheSportsDB'})", ""]
     for number, fixture in enumerate(result["fixtures"], start=1):
         score = f" · Full time {fixture['score']}" if fixture.get("score") else ""
         lines.append(

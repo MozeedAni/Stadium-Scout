@@ -946,6 +946,43 @@ def test_38():
     return passed, {"game_checks_run": checks.calls, "16th_reply": last[:90]}
 
 
+# TEST 39: A team TheSportsDB doesn't know is looked up on API-Football instead
+def test_39():
+    def not_on_sportsdb(name):
+        raise match_schedule.TeamNotFound(f"I couldn't find a football team called “{name}” on TheSportsDB.")
+
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    game = {
+        "fixture": {"id": 777001, "timestamp": int(datetime.utcnow().timestamp()) + 6 * 3600,
+                    "status": {"short": "NS", "long": "Not Started"},
+                    "venue": {"id": 9, "name": "Estadio Backup", "city": "Lima"}},
+        "league": {"name": "Liga 1", "country": "Peru", "season": 2026},
+        "teams": {"home": {"id": 55, "name": "Backup FC"}, "away": {"id": 56, "name": "Other FC"}},
+    }
+
+    def fake_api(endpoint, keep_seconds, **params):
+        if endpoint == "teams":
+            return [{"team": {"id": 55, "name": "Backup FC"}, "venue": {"name": "Estadio Backup", "city": "Lima"}}]
+        if "next" in params:
+            raise stadium_fixtures.FixtureError("Free plans do not have access to the Next parameter.",
+                                                outside_window=True)
+        return [game] if params.get("date") == today else []
+
+    with patched(match_schedule, find_team=not_on_sportsdb), \
+            patched(stadium_fixtures, _api=fake_api, _next_refused={}):
+        chatbot, session = fresh_submit("Schedule: Backup FC")
+    fixtures = chatbot[-1].get("fixtures") or []
+    passed = (
+            len(fixtures) == 1
+            and fixtures[0]["id"] == "af777001"
+            and fixtures[0]["venue"] == "Estadio Backup"
+            and chatbot[-1].get("fixtures_source") == "API-Football"
+            and "af777001" in session["fixtures"]
+            and match_schedule.parse_plan_match("Plan match af777001: Backup FC vs Other FC") == "af777001"
+    )
+    return passed, {"fixtures": [f.get("id") for f in fixtures], "reply": last_message(chatbot)[:90]}
+
+
 # ---------------------------------------------------------
 # Test dataset
 # ---------------------------------------------------------
@@ -989,6 +1026,7 @@ TESTS = [
     (36, "Keys removed from logs", "Adversarial", test_36),
     (37, "Visitor IP stored as hash", "Normal", test_37),
     (38, "Game checks per visitor per day", "Edge case", test_38),
+    (39, "API-Football backup for unknown team", "Edge case", test_39),
 ]
 
 

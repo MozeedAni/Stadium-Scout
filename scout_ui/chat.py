@@ -337,6 +337,7 @@ def _fixtures_html(message: Dict[str, Any]) -> str:
     fixtures = message.get("fixtures") or []
     title = html.escape(str(message.get("fixtures_title") or "Fixtures"), quote=False)
     cards = "".join(_fixture_card(f) for f in fixtures)
+    source = html.escape(str(message.get("fixtures_source") or "TheSportsDB"), quote=False)
     note = "".join(
         f"<p>{_inline(line)}</p>"
         for line in str(message.get("content") or "").split("\n\n")[1:]
@@ -345,7 +346,7 @@ def _fixtures_html(message: Dict[str, Any]) -> str:
     return (
         f'<div class="ss-md"><p><strong>{title}</strong></p></div>'
         f'<div class="ss-fixtures">{cards}</div>'
-        '<p class="ss-fixtures__source">Schedule from TheSportsDB · kick-off times in UTC</p>'
+        f'<p class="ss-fixtures__source">Schedule from {source} · kick-off times in UTC</p>'
         f'<div class="ss-md">{note}</div>'
     )
 

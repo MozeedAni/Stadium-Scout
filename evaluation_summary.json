@@ -1,9 +1,9 @@
 {
     "application": "Stadium Scout",
-    "evaluation_date": "2026-12-02T04:28:51.421517",
-    "test_cases": 38,
+    "evaluation_date": "2026-12-02T05:17:44.714011",
+    "test_cases": 39,
     "runs_per_test": 3,
-    "total_runs": 114,
+    "total_runs": 117,
     "pass_at_1": 1.0,
     "pass_power_k": 1.0,
     "pass_at_k": 1.0,
@@ -920,6 +920,30 @@
             "run": 3,
             "passed": true,
             "details": "{'game_checks_run': 15, '16th_reply': \"**game check skipped:** you've used today's 15 game checks, so i can't confirm whether the\"}"
+        },
+        {
+            "test_id": 39,
+            "test_name": "API-Football backup for unknown team",
+            "category": "Edge case",
+            "run": 1,
+            "passed": true,
+            "details": "{'fixtures': ['af777001'], 'reply': '**upcoming fixtures for backup fc** (source: api-football)\\n\\n1. **backup fc vs other fc** \u2014'}"
+        },
+        {
+            "test_id": 39,
+            "test_name": "API-Football backup for unknown team",
+            "category": "Edge case",
+            "run": 2,
+            "passed": true,
+            "details": "{'fixtures': ['af777001'], 'reply': '**upcoming fixtures for backup fc** (source: api-football)\\n\\n1. **backup fc vs other fc** \u2014'}"
+        },
+        {
+            "test_id": 39,
+            "test_name": "API-Football backup for unknown team",
+            "category": "Edge case",
+            "run": 3,
+            "passed": true,
+            "details": "{'fixtures': ['af777001'], 'reply': '**upcoming fixtures for backup fc** (source: api-football)\\n\\n1. **backup fc vs other fc** \u2014'}"
         }
     ]
 }

@@ -15,6 +15,9 @@ time, it checks in this order:
    checked on TheSportsDB. TheSportsDB's eventsday.php is only a last resort:
    on the free key it returns just 3 games for the whole world.
 
+lookup_schedule() answers "Schedule: <team>" the same way round: TheSportsDB
+first, and API-Football only when TheSportsDB has no team by that name.
+
 It then builds a matchday timeline around the kick-off, or reports that there
 is no game so the itinerary can be built around the visitor's own time.
 
@@ -45,7 +48,7 @@ from datetime import date as date_cls, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import quote_plus, urlencode
 from urllib.request import Request, urlopen
 
 try:
@@ -587,6 +590,159 @@ def check_stadium_date(stadium: str, visit_date: str, visit_time: Optional[str] 
     except Exception as exc:  # unexpected data shape: report, don't crash the chat
         guard.log(f"[Game check warning] {exc!r}")
         result["error"] = "The game check failed unexpectedly."
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Team schedules: API-Football as the backup when TheSportsDB has no such team
+# ---------------------------------------------------------------------------
+
+TEAM_FIXTURES_SHOWN = 5
+MAX_SCHEDULE_DAYS = 3   # day lists read on the free plan (one request each, cached)
+# Set once API-Football refuses the "next" parameter (the free plan does), so
+# later lookups go straight to the day-by-day reading without wasting a request.
+_next_refused: Dict[str, bool] = {}
+
+
+def find_team(name: str) -> Optional[Dict[str, Any]]:
+    """API-Football's best match for a team name: {"team": {...}, "venue": {...}} or None."""
+    term = _search_term(re.sub(r"\b(?:a\.?f\.?c|f\.?c|c\.?f|s\.?c)\.?$", "", name.strip(), flags=re.I))
+    if len(term) < 3:
+        return None
+    rows = _api("teams", VENUE_CACHE_SECONDS, search=term)
+    if not rows:
+        return None
+    wanted = _simplify(term)
+
+    def score(row: Dict[str, Any]) -> Tuple[int, int, int]:
+        team = row.get("team") or {}
+        found = _simplify(team.get("name") or "")
+        exact = 2 if found == wanted else 1 if wanted in found or found in wanted else 0
+        senior = 0 if _YOUTH_OR_WOMEN.search(" " + (team.get("name") or "")) else 1
+        return exact, senior, -len(found)
+
+    best = max(rows, key=score)
+    return best if score(best)[0] else None
+
+
+def _schedule_fixture(item: Dict[str, Any], team: Dict[str, Any], home_venue: Dict[str, Any]) -> Dict[str, Any]:
+    """An API-Football fixture in match_schedule's shape (kick-off in UTC)."""
+    game = _fixture(item, None)
+    kickoff = datetime.fromisoformat(game["kickoff"])
+    fixture = item.get("fixture") or {}
+    venue = fixture.get("venue") or {}
+    at_home = (((item.get("teams") or {}).get("home") or {}).get("id")) == team.get("id")
+    venue_name = game["venue"] or (home_venue.get("name") if at_home else "") or ""
+    city = game["city"] or (home_venue.get("city") if at_home else "") or ""
+    country = (item.get("league") or {}).get("country") or ""
+    if country == "World":
+        country = ""
+    place = ", ".join(p for p in (venue_name, city, country) if p)
+    return {
+        # "af" keeps these apart from TheSportsDB's event IDs in "Plan match <ID>".
+        "id": f"af{game['id']}",
+        "event": game["event"],
+        "home": game["home"],
+        "away": game["away"],
+        "home_id": "", "away_id": "",
+        "league": game["league"],
+        "round": "",  # API-Football's round is text ("Regular Season - 14")
+        "season": str((item.get("league") or {}).get("season") or ""),
+        "kickoff": kickoff.astimezone(timezone.utc).isoformat(),
+        "date": kickoff.astimezone(timezone.utc).date().isoformat(),
+        "time_known": game["time_known"],
+        "status": game["status"],
+        "score": "",
+        "venue": venue_name,
+        "venue_id": str(venue.get("id") or ""),
+        "venue_alternate": "",
+        "city": city,
+        "country": country,
+        "capacity": "",
+        "for_team": team.get("name") or "",
+        "source": "API-Football",
+        "source_url": "",
+        "maps_url": ("https://www.google.com/maps/search/?api=1&query=" + quote_plus(place)
+                     if venue_name else ""),
+    }
+
+
+def _upcoming_team_games(team_id: int) -> Tuple[List[Dict[str, Any]], str]:
+    """The team's next games, and a note on how far ahead they could be read."""
+    if not _next_refused.get("next"):
+        try:
+            return _api("fixtures", FIXTURE_CACHE_SECONDS, team=team_id, next=TEAM_FIXTURES_SHOWN), ""
+        except FixtureError as exc:
+            if not exc.outside_window:
+                raise
+            _next_refused["next"] = True  # free plan: read day by day instead
+
+    # Free plan: whole days only, and only a short window around today (learned
+    # from its error message; usually up to tomorrow). These day lists are the
+    # same cached requests the stadium check uses.
+    today = datetime.now(timezone.utc).date()
+    window = _free_window.get("range")
+    last = date_cls.fromisoformat(window[1]) if window else today + timedelta(days=1)
+    last = min(max(last, today), today + timedelta(days=MAX_SCHEDULE_DAYS - 1))
+    games: List[Dict[str, Any]] = []
+    day = today
+    while day <= last:
+        try:
+            rows = _api("fixtures", FIXTURE_CACHE_SECONDS, date=day.isoformat(), timezone="UTC")
+        except FixtureError as exc:
+            if not exc.outside_window:
+                raise
+            last = day - timedelta(days=1)  # past the end of the free window
+            break
+        games += [row for row in rows if team_id in (
+            ((row.get("teams") or {}).get("home") or {}).get("id"),
+            ((row.get("teams") or {}).get("away") or {}).get("id"))]
+        day += timedelta(days=1)
+    reach = "today" if last <= today else f"{last:%a} {last.day} {last:%b}"
+    return games, f"API-Football's free plan only lists games up to {reach}."
+
+
+def team_schedule(name: str) -> Dict[str, Any]:
+    """Upcoming fixtures for a team from API-Football (match_schedule's result shape).
+    Used when TheSportsDB doesn't know the team. Never raises."""
+    result: Dict[str, Any] = {"ok": False, "kind": "team", "team": name, "fixtures": [],
+                              "title": f"Upcoming fixtures for {name}", "source": "API-Football"}
+    try:
+        found = find_team(name)
+        if not found:
+            result["error"] = (
+                f"I couldn't find a football team called “{name}” on TheSportsDB or "
+                "API-Football. Try the club's usual name, for example “Arsenal” or “Real Madrid”.")
+            return result
+        team, home_venue = found.get("team") or {}, found.get("venue") or {}
+        result.update(team=team.get("name") or name, title=f"Upcoming fixtures for {team.get('name') or name}")
+        rows, reach = _upcoming_team_games(team.get("id"))
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=3)
+        fixtures = {}
+        for row in rows:
+            fixture = _schedule_fixture(row, team, home_venue)
+            if datetime.fromisoformat(fixture["kickoff"]) >= cutoff:
+                fixtures.setdefault(fixture["id"], fixture)
+        ordered = sorted(fixtures.values(), key=lambda f: f["kickoff"])[:TEAM_FIXTURES_SHOWN]
+        result.update(ok=bool(ordered), fixtures=ordered)
+        if not ordered:
+            result["error"] = (
+                f"TheSportsDB doesn't list {result['team']}, and API-Football has no games "
+                f"for them in the dates it lets me read. {reach}".strip())
+    except FixtureError as exc:
+        result["error"] = f"TheSportsDB doesn't list “{name}”, and the API-Football backup failed: {exc}"
+    except Exception as exc:  # unexpected data shape: report, don't crash the chat
+        guard.log(f"[Team schedule warning] {exc!r}")
+        result["error"] = "The fixture lookup failed unexpectedly."
+    return result
+
+
+def lookup_schedule(request: Dict[str, str]) -> Dict[str, Any]:
+    """match_schedule.lookup, with API-Football as the backup when TheSportsDB
+    can't find the team. Never raises."""
+    result = sportsdb.lookup(request)
+    if request.get("kind") == "team" and result.get("team_not_found"):
+        return team_schedule(request["team"])
     return result
 
 

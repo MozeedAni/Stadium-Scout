@@ -603,7 +603,8 @@ def answer_schedule_request(
         status = "Tool-call limit reached."
     else:
         session["tool_calls"] += 1
-        result = schedule.lookup(request)
+        # TheSportsDB first; API-Football if TheSportsDB has no team by that name.
+        result = game_check.lookup_schedule(request)
         response = schedule.format_schedule(result)
         if not result.get("ok"):
             status = "Fixture lookup needs attention."
@@ -631,6 +632,7 @@ def answer_schedule_request(
         # The interface draws these as match cards with a "Plan this trip" button.
         chatbot[-1]["fixtures"] = fixtures
         chatbot[-1]["fixtures_title"] = result.get("title", "Fixtures")
+        chatbot[-1]["fixtures_source"] = result.get("source") or "TheSportsDB"
     session["history"].append({"role": "assistant", "content": response})
     return chatbot, session, "", status, gr.update(interactive=False), gr.update(interactive=False)
 
@@ -770,7 +772,9 @@ def on_submit(
     if plan_id:
         # "Plan match <event ID>": plan a trip around that fixture's venue.
         planned_match = (session.get("fixtures") or {}).get(plan_id)
-        if planned_match is None and session["tool_calls"] < MAX_TOOL_CALLS_PER_SESSION:
+        # IDs starting "af" are API-Football's: TheSportsDB can't look them up.
+        if (planned_match is None and not plan_id.startswith("af")
+                and session["tool_calls"] < MAX_TOOL_CALLS_PER_SESSION):
             session["tool_calls"] += 1
             found = schedule.lookup({"kind": "event", "event_id": plan_id})
             if found.get("ok"):
