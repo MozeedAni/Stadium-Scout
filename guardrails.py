@@ -196,6 +196,9 @@ area local nearby station pub pubs bar bars cafe cafes café restaurant restaura
 park fans fan supporters supporter zone seat seats gate gates entrance crowd crowds
 atmosphere home away stand stands team teams city town centre center street
 monday tuesday wednesday thursday friday saturday sunday mon tue wed thu fri sat sun
+activity activities location logistics address directions hours open opens opening closed
+closes price prices person ticket tickets entry admission book booking advance walk walking
+tube metro train bus taxi transit museum gallery attraction attractions sightseeing sights
 january february march april may june july august september october november december
 jan feb mar apr jun jul aug sep sept oct nov dec
 """.split())
@@ -272,18 +275,52 @@ def _run_supported(words: List[str], starts_sentence: bool, evidence: str) -> bo
     return all(_norm(" ".join(c)) in evidence for c in chunks)
 
 
+_TABLE_ROW = re.compile(r"^\s*\|.*\|\s*$")
+_TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
+
+
+def _cells(line: str) -> List[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _stops(lines: List[str]) -> List[Optional[Tuple[str, str]]]:
+    """For each line: (time text, rest of the stop) if it is an itinerary
+    stop (a list item, a line starting with a time, or a table body row),
+    else None. Table header rows and |---| rules are not stops."""
+    found: List[Optional[Tuple[str, str]]] = []
+    for index, line in enumerate(lines):
+        if _TABLE_ROW.match(line):
+            following = lines[index + 1] if index + 1 < len(lines) else ""
+            if _TABLE_RULE.match(line) or _TABLE_RULE.match(following):
+                found.append(None)
+                continue
+            cells = [c.replace("**", "").replace("__", "") for c in _cells(line)]
+            found.append((cells[0], " | ".join(cells[1:])))
+        elif _LIST_LINE.match(line) or _TIME_LINE.match(line):
+            item = _LIST_LINE.sub("", line)
+            prefix = _TIME_PREFIX.match(item)
+            time_text = prefix.group(0) if prefix else ""
+            body = item[len(time_text):].replace("**", "").replace("__", "")
+            found.append((time_text.replace("**", ""), body))
+        else:
+            found.append(None)
+    return found
+
+
 def drop_unknown_places(reply: str, evidence: Iterable[str]) -> Tuple[str, int]:
-    """Remove itinerary stops that name a place found nowhere in the evidence
-    (Google Maps results, research, the visitor's own words).
+    """Remove itinerary stops (list items, timed lines, table rows) that name
+    a place found nowhere in the evidence (Google Maps results, research, the
+    visitor's own words).
 
     Returns (reply, number of stops removed)."""
     known = _norm(" ".join(evidence))
+    lines = (reply or "").split("\n")
     kept, removed = [], 0
-    for line in (reply or "").split("\n"):
-        if _LIST_LINE.match(line) or _TIME_LINE.match(line):
-            body = _TIME_PREFIX.sub("", _LIST_LINE.sub("", line), count=1)
-            body = body.replace("**", "").replace("__", "")
-            if not all(_run_supported(w, s, known) for w, s in _name_runs(body)):
+    for line, stop in zip(lines, _stops(lines)):
+        if stop:
+            time_text, body = stop
+            text = f"{time_text} | {body}" if _TABLE_ROW.match(line) else body
+            if not all(_run_supported(w, s, known) for w, s in _name_runs(text)):
                 removed += 1
                 continue
         kept.append(line)
@@ -291,7 +328,8 @@ def drop_unknown_places(reply: str, evidence: Iterable[str]) -> Tuple[str, int]:
 
 
 def has_stops(reply: str) -> bool:
-    return any(_LIST_LINE.match(line) or _TIME_LINE.match(line) for line in (reply or "").split("\n"))
+    lines = (reply or "").split("\n")
+    return any(_stops(lines))
 
 
 # --- Kick-off times -------------------------------------------------------------

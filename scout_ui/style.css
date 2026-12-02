@@ -853,6 +853,45 @@ body {
   background: none;
 }
 
+/* Itinerary tables (Time | Activity | Location & Logistics) */
+#ss-app .ss-md .ss-table {
+  margin: 0 0 15u !important;
+  overflow-x: auto;
+  border: 1px solid rgba(110, 231, 168, .18);
+  border-radius: 10u;
+}
+
+#ss-app .ss-md table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .92em;
+  line-height: 1.45;
+}
+
+#ss-app .ss-md th,
+#ss-app .ss-md td {
+  padding: 8u 12u;
+  border-bottom: 1px solid rgba(160, 210, 185, .14);
+  text-align: left;
+  vertical-align: top;
+}
+
+#ss-app .ss-md th {
+  background: rgba(110, 231, 168, .1);
+  color: #fff;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#ss-app .ss-md tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+#ss-app .ss-md td:first-child {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
 /* Proposal card: the human approval gate */
 .ss-bubble--proposal {
   width: 920u;

@@ -30,7 +30,7 @@ Put your keys in a `.env` file (it is git-ignored):
 
 Optional settings: `GEMINI_MODEL` (default `gemini-3.8-flash`),
 `GEMINI_THINKING_LEVEL` (`minimal`, `low`, `medium`, `high`; default `low`;
-empty uses the model's default), `GEMINI_MAX_OUTPUT_TOKENS` (default 2048),
+empty uses the model's default), `GEMINI_MAX_OUTPUT_TOKENS` (default 4096, room for a full-day table),
 `GEMINI_TIMEOUT_SECONDS` (default 60), `MAX_GEOCODES_PER_DAY` (default 300:
 Google geocoding used to find each stadium's time zone; each place is looked
 up once and reused).
@@ -52,6 +52,21 @@ up once and reused).
 The YAML block at the top of this file tells Spaces to run
 `milestone2_rewritten.py` with Gradio 6.33. `packages.txt` installs the
 DejaVu font, which the itinerary PDF uses for accented names.
+
+## Full-day itineraries
+
+The itinerary is a full day, morning to night, written as a table with
+**Time | Activity | Location & Logistics** columns. Python builds the day's
+times (`matchday_timeline()` / `visit_timeline()` in `stadium_fixtures.py`)
+around the confirmed kick-off, or around the stadium visit on a non-matchday;
+the model fills each slot with real places.
+
+Each approved Maps search makes two Places Nearby Search requests: food and
+drink (closest first) and things to do such as museums, parks and attractions
+(most popular first). They ask only for Pro-tier fields (name, address, type,
+map link). Opening hours, prices and ratings are left out on purpose, because
+any one of them bills the whole request at Google's Enterprise rate, so the
+itinerary tells visitors to check hours before they go.
 
 ## Itinerary PDF
 

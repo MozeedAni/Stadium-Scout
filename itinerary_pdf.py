@@ -97,6 +97,47 @@ _ITALIC = re.compile(r"(?<![*\w])\*(?!\s)(.+?)(?<!\s)\*(?![*\w])")
 _BULLET = re.compile(r"^\s*[-*•]\s+(.*)$")
 _NUMBERED = re.compile(r"^\s*\d+[.)]\s+(.*)$")
 _HEADING = re.compile(r"^\s*(#{1,6})\s+(.*)$")
+_TABLE_ROW = re.compile(r"^\s*\|.*\|\s*$")
+_TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
+# Column widths (percent) for the itinerary's Time | Activity | Location & Logistics.
+_THREE_COLUMNS = (16, 38, 46)
+
+
+def _cells(row: str) -> List[str]:
+    return [cell.strip() for cell in row.strip().strip("|").split("|")]
+
+
+def _plain_cell(text: str) -> str:
+    """Table cells are drawn as plain text: links keep their label, emphasis marks go."""
+    text = _LINK.sub(lambda m: m[1], text)
+    return text.replace("**", "").replace("__", "").replace("*", "")
+
+
+def split_tables(markdown: str) -> List[tuple]:
+    """The itinerary as ("html", html) and ("table", header, rows) pieces, in order."""
+    pieces: List[tuple] = []
+    lines = (markdown or "").splitlines()
+    text: List[str] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        following = lines[index + 1] if index + 1 < len(lines) else ""
+        if _TABLE_ROW.match(line) and _TABLE_RULE.match(following) and "|" in following:
+            if text:
+                pieces.append(("html", markdown_to_html("\n".join(text))))
+                text = []
+            header, rows = _cells(line), []
+            index += 2                      # the header and its |---| line
+            while index < len(lines) and _TABLE_ROW.match(lines[index]):
+                rows.append(_cells(lines[index]))
+                index += 1
+            pieces.append(("table", header, rows))
+            continue
+        text.append(line)
+        index += 1
+    if text:
+        pieces.append(("html", markdown_to_html("\n".join(text))))
+    return pieces
 
 
 def _inline(text: str) -> str:
@@ -215,8 +256,7 @@ def build_pdf(itinerary: str, details: Optional[Dict[str, str]] = None) -> bytes
 
     pdf.set_text_color(30, 30, 30)
     pdf.set_font(pdf.family, size=11)
-    pdf.write_html(
-        markdown_to_html(clean(itinerary)),
+    html_style = dict(
         font_family=pdf.family,
         li_prefix_color=GREEN,
         ul_bullet_char="•" if unicode_font else "-",
@@ -228,6 +268,29 @@ def build_pdf(itinerary: str, details: Optional[Dict[str, str]] = None) -> bytes
         },
         warn_on_tags_not_matching=False,
     )
+    for piece in split_tables(clean(itinerary)):
+        if piece[0] == "html":
+            pdf.write_html(piece[1], **html_style)
+            continue
+        header, rows = piece[1], piece[2]
+        width = len(header)
+        pdf.ln(2)
+        pdf.set_font(pdf.family, size=9.5)
+        with pdf.table(
+            col_widths=_THREE_COLUMNS if width == 3 else None,
+            text_align="LEFT",
+            line_height=5,
+            padding=(1.6, 2),
+            borders_layout="HORIZONTAL_LINES",
+            headings_style=FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=GREEN),
+            first_row_as_headings=True,
+        ) as table:
+            for cells in [header] + rows:
+                row = table.row()
+                for cell in (cells + [""] * width)[:width]:
+                    row.cell(_plain_cell(cell))
+        pdf.set_font(pdf.family, size=11)
+        pdf.ln(3)
 
     pdf.ln(4)
     pdf.set_font(pdf.family, "I", 8)
@@ -249,9 +312,13 @@ if __name__ == "__main__":
     sample = (
         "**Matchday at the Emirates** — Arsenal vs Brentford\n\n"
         "A relaxed day in Highbury before an evening kick-off.\n\n"
-        "- **5:00 PM** — Dinner at The Tollington, 115 Hornsey Rd (suggestion)\n"
-        "- **6:45 PM** — Arrive at the stadium\n"
-        "- **7:45 PM** — Kick-off ⚽\n\n"
+        "| Time | Activity | Location & Logistics |\n"
+        "|---|---|---|\n"
+        "| 10:30 AM | Morning at the Arsenal Museum | Emirates Stadium · check hours before you go |\n"
+        "| **5:00 PM** | Dinner at The Tollington | 115 Hornsey Rd · book ahead |\n"
+        "| 6:45 PM | Arrive at the stadium | Allow time for security |\n"
+        "| 7:45 PM | Kick-off ⚽ | Emirates Stadium |\n\n"
+        "Times are suggestions.\n\n"
         "**Nearby places found by Google Maps:**\n\n"
         "- **The Tollington** — 115 Hornsey Rd, London · 4.4/5  "
         "[Open in Google Maps](https://www.google.com/maps/search/?api=1&query=The+Tollington)\n"

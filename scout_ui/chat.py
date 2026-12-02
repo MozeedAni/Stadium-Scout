@@ -41,6 +41,8 @@ _LINK = re.compile(r"\[([^\]\n]+)\]\((\S+?)\)")
 _BARE_URL = re.compile(r"(?<![\w/=\"'])https?://[^\s<>\"']+", re.IGNORECASE)
 _SAFE_URL = re.compile(r"^https?://", re.IGNORECASE)
 _STASH = re.compile("\x00(\\d+)\x00")
+_TABLE_ROW = re.compile(r"^\s*\|.*\|\s*$")
+_TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
 
 
 def _anchor(url: str, label_html: str) -> str:
@@ -112,6 +114,22 @@ def _list_html(tag: str, start: int, items: List[Dict[str, Any]]) -> str:
     return f"<{tag}{start_attr}>{''.join(rows)}</{tag}>"
 
 
+def _cells(row: str) -> List[str]:
+    return [cell.strip() for cell in row.strip().strip("|").split("|")]
+
+
+def _table_html(header: List[str], rows: List[List[str]]) -> str:
+    """A Markdown table; rows are padded or cut to the header's width."""
+    width = len(header)
+    head = "".join(f"<th>{_inline(cell)}</th>" for cell in header)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{_inline(cell)}</td>"
+                         for cell in (row + [""] * width)[:width]) + "</tr>"
+        for row in rows)
+    return (f'<div class="ss-table"><table><thead><tr>{head}</tr></thead>'
+            f"<tbody>{body}</tbody></table></div>")
+
+
 def render_markdown(text: str) -> str:
     """Convert a reply written in simple Markdown into safe HTML."""
     lines = (text or "").replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
@@ -120,6 +138,8 @@ def render_markdown(text: str) -> str:
     items: List[Dict[str, Any]] = []
     state = {"tag": "", "start": 1, "indent": 0, "gap": False}
     fence: Optional[List[str]] = None
+    table: Optional[Dict[str, Any]] = None
+    source = lines.split("\n")
 
     def close_paragraph() -> None:
         if paragraph:
@@ -132,7 +152,16 @@ def render_markdown(text: str) -> str:
             items.clear()
         state["gap"] = False
 
-    for raw in lines.split("\n"):
+    for index, raw in enumerate(source):
+        if table is not None:
+            if table["skip"]:            # the |---| line under the header
+                table["skip"] = False
+                continue
+            if _TABLE_ROW.match(raw):
+                table["rows"].append(_cells(raw))
+                continue
+            out.append(_table_html(table["header"], table["rows"]))
+            table = None
         if fence is not None:
             if _FENCE.match(raw):
                 out.append(f"<pre><code>{html.escape(chr(10).join(fence))}</code></pre>")
@@ -148,6 +177,13 @@ def render_markdown(text: str) -> str:
         if not raw.strip():
             close_paragraph()
             state["gap"] = bool(items)
+            continue
+
+        following = source[index + 1] if index + 1 < len(source) else ""
+        if _TABLE_ROW.match(raw) and _TABLE_RULE.match(following) and "|" in following:
+            close_paragraph()
+            close_list()
+            table = {"header": _cells(raw), "rows": [], "skip": True}
             continue
 
         if _RULE.match(raw):
@@ -196,6 +232,8 @@ def render_markdown(text: str) -> str:
         close_list()
         paragraph.append(raw.strip())
 
+    if table is not None:
+        out.append(_table_html(table["header"], table["rows"]))
     if fence is not None:
         out.append(f"<pre><code>{html.escape(chr(10).join(fence))}</code></pre>")
     close_paragraph()

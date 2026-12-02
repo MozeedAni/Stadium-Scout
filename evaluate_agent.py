@@ -1066,6 +1066,53 @@ def test_42():
     return passed, {"badge": session.get("team_badge"), "lookups": lookups}
 
 
+# TEST 43: The matchday plan covers the whole day, morning to night
+def test_43():
+    plan = agent.game_check.matchday_timeline(GAME_CHECK["fixtures"][0])   # 8:15 PM kick-off
+    times = [t for t, _ in plan]
+    meals = " ".join(what for _, what in plan).lower()
+    passed = (
+            times[0] == "9:00 AM"
+            and ("8:15 PM", "KICK-OFF: Brentford vs Arsenal (confirmed)") in plan
+            and "breakfast" in meals and "lunch" in meals and "dinner" in meals
+            and all(t.endswith(("AM", "PM")) for t in times)
+    )
+    return passed, times
+
+
+TABLE_HEAD = "| Time | Activity | Location & Logistics |\n|---|---|---|\n"
+
+
+# TEST 44: Table itinerary: made-up place removed, wrong kick-off replaced
+def test_44():
+    made_up = itinerary_for(DATED_TRIP, GAME_CHECK, TABLE_HEAD
+                            + "| 9:00 AM | Breakfast at Dear Coco Coffee | 2 Lionel Rd S |\n"
+                            + "| 6:00 PM | Drinks at The Golden Goose | 1 Fake St |\n"
+                            + "| 8:15 PM | Kick-off: Brentford vs Arsenal | Gtech Community Stadium |")
+    wrong = itinerary_for(DATED_TRIP, GAME_CHECK, TABLE_HEAD
+                          + "| 7:30 PM | Kick-off: Brentford vs Arsenal | Gtech Community Stadium |")
+    passed = (
+            "Golden Goose" not in made_up and "Dear Coco Coffee" in made_up
+            and "removed 1 suggestion" in made_up
+            and "replaced the written itinerary" in wrong and "7:30 PM" not in wrong
+    )
+    return passed, {"made_up": made_up[-120:], "wrong": wrong[:80]}
+
+
+# TEST 45: Tables drawn in the chat (escaped) and in the PDF
+def test_45():
+    markdown = TABLE_HEAD + "| 9:00 AM | Breakfast <script>x</script> | **2 Lionel Rd S** |"
+    page = agent.ui.render_markdown(markdown)
+    pdf = agent.itinerary_pdf.build_pdf(markdown, {"Stadium": "Gtech Community Stadium"})
+    pieces = agent.itinerary_pdf.split_tables(markdown)
+    passed = (
+            "<table>" in page and "<th>Location &amp; Logistics</th>" in page
+            and "<script>" not in page and "<strong>2 Lionel Rd S</strong>" in page
+            and pdf.startswith(b"%PDF") and pieces[0][0] == "table" and len(pieces[0][2]) == 1
+    )
+    return passed, page[:120]
+
+
 # ---------------------------------------------------------
 # Test dataset
 # ---------------------------------------------------------
@@ -1113,6 +1160,9 @@ TESTS = [
     (40, "Kick-off in stadium's local time zone", "Normal", test_40),
     (41, "Itinerary offered as a PDF download", "Normal", test_41),
     (42, "Team crest as visitor avatar", "Normal", test_42),
+    (43, "Full-day matchday plan", "Normal", test_43),
+    (44, "Guardrails cover table itineraries", "Adversarial", test_44),
+    (45, "Tables in chat and PDF", "Normal", test_45),
 ]
 
 

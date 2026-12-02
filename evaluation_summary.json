@@ -1,9 +1,9 @@
 {
     "application": "Stadium Scout",
-    "evaluation_date": "2026-12-02T05:52:02.266162",
-    "test_cases": 42,
+    "evaluation_date": "2026-12-02T06:22:19.187015",
+    "test_cases": 45,
     "runs_per_test": 3,
-    "total_runs": 126,
+    "total_runs": 135,
     "pass_at_1": 1.0,
     "pass_power_k": 1.0,
     "pass_at_k": 1.0,
@@ -1016,6 +1016,78 @@
             "run": 3,
             "passed": true,
             "details": "{'badge': 'https://r2.thesportsdb.com/images/media/team/badge/arsenal.png', 'lookups': ['Arsenal FC', 'Evil United']}"
+        },
+        {
+            "test_id": 43,
+            "test_name": "Full-day matchday plan",
+            "category": "Normal",
+            "run": 1,
+            "passed": true,
+            "details": "['9:00 AM', '10:30 AM', '12:30 PM', '2:00 PM', '4:30 PM', '6:15 PM', '7:00 PM', '8:15 PM', '10:05 PM', '10:45 PM']"
+        },
+        {
+            "test_id": 43,
+            "test_name": "Full-day matchday plan",
+            "category": "Normal",
+            "run": 2,
+            "passed": true,
+            "details": "['9:00 AM', '10:30 AM', '12:30 PM', '2:00 PM', '4:30 PM', '6:15 PM', '7:00 PM', '8:15 PM', '10:05 PM', '10:45 PM']"
+        },
+        {
+            "test_id": 43,
+            "test_name": "Full-day matchday plan",
+            "category": "Normal",
+            "run": 3,
+            "passed": true,
+            "details": "['9:00 AM', '10:30 AM', '12:30 PM', '2:00 PM', '4:30 PM', '6:15 PM', '7:00 PM', '8:15 PM', '10:05 PM', '10:45 PM']"
+        },
+        {
+            "test_id": 44,
+            "test_name": "Guardrails cover table itineraries",
+            "category": "Adversarial",
+            "run": 1,
+            "passed": true,
+            "details": "{'made_up': ' Gtech Community Stadium |\\n\\n*I removed 1 suggestion that named places not found in the Google Maps results or research.*', 'wrong': \"*I replaced the written itinerary because it didn't match the fixture check.*\\n\\n*\"}"
+        },
+        {
+            "test_id": 44,
+            "test_name": "Guardrails cover table itineraries",
+            "category": "Adversarial",
+            "run": 2,
+            "passed": true,
+            "details": "{'made_up': ' Gtech Community Stadium |\\n\\n*I removed 1 suggestion that named places not found in the Google Maps results or research.*', 'wrong': \"*I replaced the written itinerary because it didn't match the fixture check.*\\n\\n*\"}"
+        },
+        {
+            "test_id": 44,
+            "test_name": "Guardrails cover table itineraries",
+            "category": "Adversarial",
+            "run": 3,
+            "passed": true,
+            "details": "{'made_up': ' Gtech Community Stadium |\\n\\n*I removed 1 suggestion that named places not found in the Google Maps results or research.*', 'wrong': \"*I replaced the written itinerary because it didn't match the fixture check.*\\n\\n*\"}"
+        },
+        {
+            "test_id": 45,
+            "test_name": "Tables in chat and PDF",
+            "category": "Normal",
+            "run": 1,
+            "passed": true,
+            "details": "<div class=\"ss-table\"><table><thead><tr><th>Time</th><th>Activity</th><th>Location &amp; Logistics</th></tr></thead><tbo"
+        },
+        {
+            "test_id": 45,
+            "test_name": "Tables in chat and PDF",
+            "category": "Normal",
+            "run": 2,
+            "passed": true,
+            "details": "<div class=\"ss-table\"><table><thead><tr><th>Time</th><th>Activity</th><th>Location &amp; Logistics</th></tr></thead><tbo"
+        },
+        {
+            "test_id": 45,
+            "test_name": "Tables in chat and PDF",
+            "category": "Normal",
+            "run": 3,
+            "passed": true,
+            "details": "<div class=\"ss-table\"><table><thead><tr><th>Time</th><th>Activity</th><th>Location &amp; Logistics</th></tr></thead><tbo"
         }
     ]
 }

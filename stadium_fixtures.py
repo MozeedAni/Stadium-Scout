@@ -865,33 +865,83 @@ def _clock(moment: datetime) -> str:
     return moment.strftime("%I:%M %p").lstrip("0")
 
 
+# A full day, morning to night: (hour, minute, what, meal). Slots that clash
+# with the match (or the stadium visit) are left out; a meal is also left out
+# when the match block already has one.
+DAY_SLOTS = (
+    (9, 0, "Breakfast and coffee", "breakfast"),
+    (10, 30, "Morning activity: a museum, park or attraction nearby", ""),
+    (12, 30, "Lunch", "lunch"),
+    (14, 0, "Afternoon activity: another attraction or sight nearby", ""),
+    (16, 30, "Coffee break and a walk around the neighbourhood", ""),
+    (18, 30, "Dinner", "dinner"),
+    (20, 30, "Evening drinks or dessert to end the day", ""),
+)
+SLOT_LENGTH = timedelta(minutes=75)  # how long a day slot is assumed to last
+
+
+def _meal(moment: datetime) -> Tuple[str, str]:
+    """(label, kind) for a meal at this time of day."""
+    if moment.hour < 11:
+        return "Breakfast", "breakfast"
+    if moment.hour < 15:
+        return "Lunch", "lunch"
+    if moment.hour < 17:
+        return "Late lunch", "lunch"
+    if moment.hour < 22:
+        return "Dinner", "dinner"
+    return "Late bite", "dinner"
+
+
+def _full_day(day: datetime, block: List[Tuple[datetime, str]], block_start: datetime,
+              block_end: datetime, meals: set) -> List[Tuple[str, str]]:
+    """Day slots before and after a fixed block, merged in time order."""
+    stops = list(block)
+    displaced = set()
+    for hour, minute, what, meal in DAY_SLOTS:
+        moment = day.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if meal and meal in meals:
+            continue
+        if moment + SLOT_LENGTH <= block_start or moment >= block_end:
+            stops.append((moment, what))
+        elif meal:
+            displaced.add(meal)
+    # A meal the block pushed out moves to just after it, if that's still its time of day.
+    label, kind = _meal(block_end)
+    if kind in displaced and block_end.date() == day.date():
+        stops = [stop for stop in stops if not (block_end <= stop[0] < block_end + SLOT_LENGTH)]
+        stops.append((block_end, label))
+    stops.sort(key=lambda stop: stop[0])
+    return [(_clock(moment), what) for moment, what in stops]
+
+
 def matchday_timeline(fixture: Dict[str, Any]) -> List[Tuple[str, str]]:
-    """Suggested stops anchored on the confirmed kick-off."""
+    """A full matchday, morning to night, anchored on the confirmed kick-off."""
     kickoff = datetime.fromisoformat(fixture["kickoff"])
     final_whistle = kickoff + MATCH_LENGTH
-    first = kickoff - timedelta(hours=4, minutes=30)
-    meal = "Breakfast" if first.hour < 11 else "Lunch" if first.hour < 15 else "Late lunch"
-    return [
-        (_clock(first), f"{meal} and coffee near the stadium"),
-        (_clock(kickoff - timedelta(hours=3)), "Explore the stadium neighbourhood"),
-        (_clock(kickoff - timedelta(hours=2)), "Pre-match food and drinks"),
-        (_clock(kickoff - timedelta(minutes=75)), "Arrive at the stadium, find your seat, soak up the atmosphere"),
-        (_clock(kickoff), f"KICK-OFF: {fixture['event']} (confirmed)"),
-        (_clock(final_whistle), "Expected final whistle; let the crowds thin out"),
-        (_clock(final_whistle + timedelta(minutes=40)), "Post-match dinner"),
+    pre_food = kickoff - timedelta(hours=2)
+    post_food = final_whistle + timedelta(minutes=40)
+    pre_label, pre_kind = _meal(pre_food)
+    post_label, post_kind = _meal(post_food)
+    block = [
+        (pre_food, f"Pre-match {pre_label.lower()}, food and drinks near the stadium"),
+        (kickoff - timedelta(minutes=75), "Arrive at the stadium, find your seat, soak up the atmosphere"),
+        (kickoff, f"KICK-OFF: {fixture['event']} (confirmed)"),
+        (final_whistle, "Expected final whistle; let the crowds thin out"),
+        (post_food, f"Post-match {post_label.lower()}"),
     ]
+    return _full_day(kickoff, block, pre_food, post_food + timedelta(minutes=60),
+                     {pre_kind, post_kind})
 
 
 def visit_timeline(visit_time: str) -> List[Tuple[str, str]]:
-    """Suggested stops for a non-matchday visit, starting at the visitor's time."""
+    """A full non-matchday, morning to night, with the stadium visit at the visitor's time."""
     start = datetime.strptime(visit_time, "%H:%M")
-    return [
-        (_clock(start), "Arrive at the stadium; stadium tour or museum if offered"),
-        (_clock(start + timedelta(hours=1, minutes=30)), "Club shop and photos outside the ground"),
-        (_clock(start + timedelta(hours=2)), "Food and drinks nearby"),
-        (_clock(start + timedelta(hours=3, minutes=30)), "Explore the neighbourhood"),
-        (_clock(start + timedelta(hours=5)), "Dinner"),
+    block = [
+        (start, "Stadium visit: stadium tour or museum if offered"),
+        (start + timedelta(hours=1, minutes=30), "Club shop and photos outside the ground"),
     ]
+    return _full_day(start, block, start, start + timedelta(hours=2), set())
 
 
 def time_label(fixture: Dict[str, Any]) -> str:
@@ -929,7 +979,7 @@ def _time_note(fixture: Dict[str, Any], visit_time: Optional[str]) -> str:
 def _visit_lines(visit_time: Optional[str]) -> List[str]:
     if not visit_time:
         return []
-    return ["", "**Suggested day (from your arrival time):**"] + [
+    return ["", "**Suggested day, morning to night (stadium visit at your time):**"] + [
         f"- {t} — {what}" for t, what in visit_timeline(visit_time)]
 
 
@@ -961,7 +1011,7 @@ def summary_markdown(check: Dict[str, Any]) -> str:
         time_note = _time_note(main, check.get("visit_time"))
         if time_note:
             lines += ["", time_note]
-        lines += ["", "**Matchday timeline (built around the confirmed kick-off):**"]
+        lines += ["", "**Matchday plan, morning to night (built around the confirmed kick-off):**"]
         lines += [f"- {t} — {what}" for t, what in matchday_timeline(main)]
     else:
         lines += ["", "The game is listed but its kick-off time isn't confirmed yet, so I "
@@ -980,9 +1030,14 @@ def llm_context(check: Dict[str, Any]) -> str:
                 "visitor to confirm fixtures.")
     if not check["fixtures"]:
         when = check.get("visit_time") or "not given"
-        return (f"Fixture check ({source}): NO game listed at this stadium on "
-                f"{check['visit_date']}. Visitor's arrival time: {when}. Build a non-matchday "
-                "itinerary (stadium tour, club shop, food, neighbourhood) starting at that time.")
+        lines = [f"Fixture check ({source}): NO game listed at this stadium on "
+                 f"{check['visit_date']}. Visitor's arrival time: {when}. Build a non-matchday "
+                 "full-day itinerary, morning to night, with the stadium visit (tour, club shop) "
+                 "at the visitor's time."]
+        if check.get("visit_time"):
+            lines.append("Use exactly these suggested times for the day:")
+            lines += [f"  {t} - {what}" for t, what in visit_timeline(check["visit_time"])]
+        return "\n".join(lines)
     main = check["fixtures"][0]
     lines = [
         f"Fixture at this stadium ({source}), {time_label(main)}:",
@@ -1001,6 +1056,9 @@ def llm_context(check: Dict[str, Any]) -> str:
         lines.append("The kick-off time is NOT confirmed. Never state or guess a kick-off "
                      "time; say 'time TBC'. Plan from the visitor's arrival time "
                      f"({check.get('visit_time') or 'not given'}) and keep the match slot flexible.")
+        if check.get("visit_time"):
+            lines.append("Suggested times for the day (the match slot stays flexible):")
+            lines += [f"  {t} - {what}" for t, what in visit_timeline(check["visit_time"])]
     return "\n".join(lines)
 
 
