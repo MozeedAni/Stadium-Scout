@@ -50,4 +50,12 @@ up once and reused).
                    ".idea/*" ".claude/*" "milestone1/*" "Stadium Scout Git/*" "*.docx"
 
 The YAML block at the top of this file tells Spaces to run
-`milestone2_rewritten.py` with Gradio 6.33.
+`milestone2_rewritten.py` with Gradio 6.33. `packages.txt` installs the
+DejaVu font, which the itinerary PDF uses for accented names.
+
+## Itinerary PDF
+
+After an itinerary is written, the chat offers it as a PDF ("Download PDF").
+The PDF is made in memory (`itinerary_pdf.py`, fpdf2) and saved by the
+browser; nothing is stored on the server. Try it alone with
+`python itinerary_pdf.py`.

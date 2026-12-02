@@ -358,6 +358,25 @@ def _fixtures_html(message: Dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Itinerary PDF (from itinerary_pdf.py, built when the itinerary is written)
+# ---------------------------------------------------------------------------
+
+def _pdf_html(message: Dict[str, Any]) -> str:
+    """"Keep your itinerary" prompt with a Download PDF button. The PDF travels
+    in the page (base64) and app.js saves it, so no file is kept on the server."""
+    esc = lambda value: html.escape(str(value or ""), quote=True)
+    return (
+        '<div class="ss-pdf">'
+        '<p class="ss-pdf__text"><strong>Keep your itinerary:</strong> '
+        "download it as a PDF to take with you on the day.</p>"
+        '<button type="button" class="ss-btn ss-btn--approve ss-pdf__download" '
+        f'data-ss-action="download-pdf" data-file="{esc(message.get("pdf_name"))}" '
+        f'data-pdf="{esc(message.get("pdf"))}">{art.ICON_DOWNLOAD}<span>Download PDF</span></button>'
+        "</div>"
+    )
+
+
+# ---------------------------------------------------------------------------
 # Transcript
 # ---------------------------------------------------------------------------
 
@@ -433,6 +452,8 @@ def render_chat(
             body = _fixtures_html(message)
         else:
             body = f'<div class="ss-md">{render_markdown(text)}</div>'
+        if message.get("pdf"):
+            body += _pdf_html(message)
         rows.append(_row("bot", body + card, proposal=bool(card or message.get("fixtures")),
                          fresh=is_fresh))
 

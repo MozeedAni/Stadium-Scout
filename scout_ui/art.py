@@ -142,6 +142,12 @@ ICON_CROSS = _icon(
     '<path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="4"/>',
 )
 
+ICON_DOWNLOAD = _icon(
+    "0 0 24 24",
+    '<path d="M12 3v12m-5-5l5 5l5-5M4 19.5h16" fill="none" stroke="currentColor" '
+    'stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+)
+
 ICON_SEND = _icon(
     "0 0 24 24",
     '<path fill="currentColor" d="M1.8 10.9L22.2 2.2l-4.4 19.2l-6.5-5.6l6.3-9.4'

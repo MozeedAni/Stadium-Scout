@@ -9,4 +9,5 @@ python-dotenv       # reads GEMINI_API_KEY / GOOGLE_MAPS_API_KEY from .env (loca
 google-genai        # Google Gemini API (writes the itineraries)
 googlemaps          # Google Maps geocoding
 timezonefinder      # stadium time zone from its coordinates (offline, no key)
+fpdf2               # itinerary PDF download
 ddgs                # DuckDuckGo research

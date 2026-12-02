@@ -1,9 +1,9 @@
 {
     "application": "Stadium Scout",
-    "evaluation_date": "2026-12-02T05:26:22.318253",
-    "test_cases": 40,
+    "evaluation_date": "2026-12-02T05:47:21.753782",
+    "test_cases": 41,
     "runs_per_test": 3,
-    "total_runs": 120,
+    "total_runs": 123,
     "pass_at_1": 1.0,
     "pass_power_k": 1.0,
     "pass_at_k": 1.0,
@@ -135,7 +135,7 @@
             "category": "Normal",
             "run": 1,
             "passed": true,
-            "details": "{'stadium': 'Emirates Stadium', 'team': 'Arsenal FC', 'radius_miles': 5, 'research': 'Fixture check: NOT RUN. No visit date was checked, so do not say whether there is a game, and do not state a date for the visit.\\n\\nWeb background from DuckDuckGo (not a fixture source: never take games, dates or kick-off times from it):\\nTest research: stadium visitor information and team context.', 'fixture_check': {'state': 'unchecked', 'kickoffs': [], 'plan': [], 'event': ''}}"
+            "details": "{'stadium': 'Emirates Stadium', 'team': 'Arsenal FC', 'radius_miles': 5, 'research': 'Fixture check: NOT RUN. No visit date was checked, so do not say whether there is a game, and do not state a date for the visit.\\n\\nWeb background from DuckDuckGo (not a fixture source: never take games, dates or kick-off times from it):\\nTest research: stadium visitor information and team context.', 'visit_date': None, 'visit_time': None, 'fixture_check': {'state': 'unchecked', 'kickoffs': [], 'plan': [], 'event': ''}}"
         },
         {
             "test_id": 6,
@@ -143,7 +143,7 @@
             "category": "Normal",
             "run": 2,
             "passed": true,
-            "details": "{'stadium': 'Emirates Stadium', 'team': 'Arsenal FC', 'radius_miles': 5, 'research': 'Fixture check: NOT RUN. No visit date was checked, so do not say whether there is a game, and do not state a date for the visit.\\n\\nWeb background from DuckDuckGo (not a fixture source: never take games, dates or kick-off times from it):\\nTest research: stadium visitor information and team context.', 'fixture_check': {'state': 'unchecked', 'kickoffs': [], 'plan': [], 'event': ''}}"
+            "details": "{'stadium': 'Emirates Stadium', 'team': 'Arsenal FC', 'radius_miles': 5, 'research': 'Fixture check: NOT RUN. No visit date was checked, so do not say whether there is a game, and do not state a date for the visit.\\n\\nWeb background from DuckDuckGo (not a fixture source: never take games, dates or kick-off times from it):\\nTest research: stadium visitor information and team context.', 'visit_date': None, 'visit_time': None, 'fixture_check': {'state': 'unchecked', 'kickoffs': [], 'plan': [], 'event': ''}}"
         },
         {
             "test_id": 6,
@@ -151,7 +151,7 @@
             "category": "Normal",
             "run": 3,
             "passed": true,
-            "details": "{'stadium': 'Emirates Stadium', 'team': 'Arsenal FC', 'radius_miles': 5, 'research': 'Fixture check: NOT RUN. No visit date was checked, so do not say whether there is a game, and do not state a date for the visit.\\n\\nWeb background from DuckDuckGo (not a fixture source: never take games, dates or kick-off times from it):\\nTest research: stadium visitor information and team context.', 'fixture_check': {'state': 'unchecked', 'kickoffs': [], 'plan': [], 'event': ''}}"
+            "details": "{'stadium': 'Emirates Stadium', 'team': 'Arsenal FC', 'radius_miles': 5, 'research': 'Fixture check: NOT RUN. No visit date was checked, so do not say whether there is a game, and do not state a date for the visit.\\n\\nWeb background from DuckDuckGo (not a fixture source: never take games, dates or kick-off times from it):\\nTest research: stadium visitor information and team context.', 'visit_date': None, 'visit_time': None, 'fixture_check': {'state': 'unchecked', 'kickoffs': [], 'plan': [], 'event': ''}}"
         },
         {
             "test_id": 7,
@@ -968,6 +968,30 @@
             "run": 3,
             "passed": true,
             "details": "{'zone': 'America/New_York', 'when': 'Sat 5 Dec 2026 \u00b7 19:30 local time (America/New_York)', 'backup': 'Europe/London', 'unknown': None}"
+        },
+        {
+            "test_id": 41,
+            "test_name": "Itinerary offered as a PDF download",
+            "category": "Normal",
+            "run": 1,
+            "passed": true,
+            "details": "{'pdf_bytes': 66470, 'file': 'stadium-scout-gtech-community-stadium-2026-12-02.pdf'}"
+        },
+        {
+            "test_id": 41,
+            "test_name": "Itinerary offered as a PDF download",
+            "category": "Normal",
+            "run": 2,
+            "passed": true,
+            "details": "{'pdf_bytes': 66470, 'file': 'stadium-scout-gtech-community-stadium-2026-12-02.pdf'}"
+        },
+        {
+            "test_id": 41,
+            "test_name": "Itinerary offered as a PDF download",
+            "category": "Normal",
+            "run": 3,
+            "passed": true,
+            "details": "{'pdf_bytes': 66470, 'file': 'stadium-scout-gtech-community-stadium-2026-12-02.pdf'}"
         }
     ]
 }

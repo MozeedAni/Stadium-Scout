@@ -1008,6 +1008,30 @@ def test_40():
     return passed, {"zone": zone, "when": when, "backup": backup, "unknown": unknown}
 
 
+# TEST 41: After the itinerary, the visitor is offered it as a PDF download
+def test_41():
+    import base64
+    from scout_ui import chat as chat_ui
+    no_game = {"checked": True, "fixtures": [], "source": "TheSportsDB", "visit_date": "2026-12-02",
+               "visit_time": "12:00", "note": "", "venue": None, "timezone": "Europe/London"}
+    reply = "**Day at the Gtech** — Estádio-style welcome\n\n- **12:30 PM** — Lunch at The Express Tavern ⚽"
+    with patched(agent.game_check, check_stadium_date=lambda *a, **k: no_game), \
+            patched(agent, google_maps_food_near_stadium=lambda **k: (MAPS_TEXT, MAPS_PLACES),
+                    generate_reply=lambda *a, **k: reply):
+        chatbot, session = fresh_submit(DATED_TRIP)
+        chatbot, session = agent.on_approve(chatbot, session)[:2]
+    message = chatbot[-1]
+    data = base64.b64decode(message.get("pdf") or "")
+    page = chat_ui.render_chat(chatbot)
+    passed = (
+            data.startswith(b"%PDF")
+            and message.get("pdf_name") == "stadium-scout-gtech-community-stadium-2026-12-02.pdf"
+            and 'data-ss-action="download-pdf"' in page and "Download PDF" in page
+            and "pdf" not in session["history"][-1]          # the model never sees the PDF
+    )
+    return passed, {"pdf_bytes": len(data), "file": message.get("pdf_name")}
+
+
 # ---------------------------------------------------------
 # Test dataset
 # ---------------------------------------------------------
@@ -1053,6 +1077,7 @@ TESTS = [
     (38, "Game checks per visitor per day", "Edge case", test_38),
     (39, "API-Football backup for unknown team", "Edge case", test_39),
     (40, "Kick-off in stadium's local time zone", "Normal", test_40),
+    (41, "Itinerary offered as a PDF download", "Normal", test_41),
 ]
 
 

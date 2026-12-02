@@ -1921,3 +1921,46 @@ body {
     white-space: normal;
   }
 }
+
+/* ---- itinerary PDF prompt ---------------------------------------------- */
+
+.ss-pdf {
+  display: flex;
+  align-items: center;
+  gap: 14u;
+  margin-top: 16u;
+  padding: 14u 16u;
+  border: 1px solid rgba(160, 210, 185, .25);
+  border-radius: 14u;
+  background: rgba(34, 197, 94, .08);
+}
+
+#ss-app .ss-pdf__text {
+  flex: 1;
+  margin: 0 !important;
+  color: #d5e6dc;
+  font: 400 16u/1.4 var(--ss-font);
+}
+
+#ss-app .ss-pdf__download {
+  flex: none;
+  gap: 9u;
+  height: 46u;
+  padding: 0 18u 0 14u;
+  font-size: 17u;
+}
+
+.ss-pdf__download svg {
+  width: 19u;
+  height: 19u;
+}
+
+@media (max-width: 860px) {
+  .ss-pdf {
+    flex-wrap: wrap;
+  }
+
+  #ss-app .ss-pdf__download {
+    width: 100%;
+  }
+}

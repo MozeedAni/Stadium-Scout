@@ -85,6 +85,23 @@ if (!window.stadiumScoutReady) {
         pressBridge(control.dataset.ssAction === "approve" ? "ss-approve" : "ss-reject");
         break;
       }
+      case "download-pdf": {
+        // Itinerary PDF: it is in the page as base64, so save it as a file here.
+        try {
+          const bytes = Uint8Array.from(atob(control.dataset.pdf || ""), (c) => c.charCodeAt(0));
+          const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = control.dataset.file || "stadium-scout-itinerary.pdf";
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+        } catch (error) {
+          console.warn("Stadium Scout: the PDF could not be saved", error);
+        }
+        break;
+      }
       case "new-session":
         pressBridge("ss-new-session");
         showView("discover");

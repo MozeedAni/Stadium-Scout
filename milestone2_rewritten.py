@@ -36,6 +36,7 @@ Safety:
 - Per-session limits are enforced in Python.
 """
 
+import base64
 import datetime
 import json
 import os
@@ -59,6 +60,7 @@ import match_schedule as schedule  # match fixtures and venues (TheSportsDB)
 import stadium_fixtures as game_check  # is there a game at the stadium that day? (API-Football)
 import scout_ui as ui  # interface: HTML shell, CSS, JS, artwork, chat rendering
 import guardrails as guard  # checks on model input (untrusted text, visitor) and output
+import itinerary_pdf  # the itinerary as a downloadable PDF
 
 try:
     import googlemaps
@@ -914,6 +916,8 @@ def on_submit(
             "team": trip["team"],
             "radius_miles": radius,
             "research": research,
+            "visit_date": visit_date,
+            "visit_time": visit_time,
             # What the fixture check found, so the itinerary can be checked against it.
             "fixture_check": fixture_expectation(check, planned_match, visit_time),
         }
@@ -1088,6 +1092,11 @@ def on_approve(
 
     chatbot = append_message(chatbot, "assistant", answer)
     session["history"].append({"role": "assistant", "content": answer})
+    if places:
+        # Offer the itinerary as a PDF (drawn as a Download button under it).
+        pdf = itinerary_download(chatbot[-1]["content"], pending)
+        if pdf:
+            chatbot[-1].update(pdf)
 
     return (
         chatbot,
@@ -1096,6 +1105,34 @@ def on_approve(
         status_message,
         gr.update(interactive=False),gr.update(interactive=False)
     )
+
+
+def itinerary_download(answer: str, pending: Dict[str, Any]) -> Optional[dict]:
+    """{"pdf": base64 PDF, "pdf_name": file name} for the chat, or None if it
+    couldn't be made (the itinerary is still shown either way)."""
+    when = ""
+    if pending.get("visit_date"):
+        day = datetime.date.fromisoformat(pending["visit_date"])
+        when = f"{day:%A} {day.day} {day:%B %Y}"
+        if pending.get("visit_time"):
+            when += f" at {pending['visit_time']}"
+    match = pending.get("match") or {}
+    details = {
+        "Stadium": pending.get("stadium", ""),
+        "Team": pending.get("team", ""),
+        "Date": when,
+        "Match": f"{match['event']} · {match['when']}" if match.get("event") else "",
+        "Radius": f"{pending['radius_miles']} miles" if pending.get("radius_miles") else "",
+    }
+    try:
+        data = itinerary_pdf.build_pdf(answer, details)
+    except Exception as exc:  # a PDF problem must never cost the visitor their itinerary
+        guard.log(f"[PDF warning] {exc!r}")
+        return None
+    return {
+        "pdf": base64.b64encode(data).decode("ascii"),
+        "pdf_name": itinerary_pdf.file_name(pending.get("stadium", ""), pending.get("visit_date") or ""),
+    }
 
 
 def checked_plan(expect: Dict[str, Any], reason: str) -> str:
