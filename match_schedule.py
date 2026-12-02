@@ -128,6 +128,20 @@ _VS = r"\s+(?:vs\.?|v\.?|versus|against)\s+"
 _PRONOUNS = {"they", "them", "it", "we", "us", "you", "he", "she", "my team",
              "our team", "the team", "team", "what", "who", "which"}
 _SUFFIX = re.compile(r"\s+(?:a\.?f\.?c|f\.?c|c\.?f|s\.?c)\.?$", re.IGNORECASE)
+# Club-type words in front of a name: "FC Barcelona", "AC Milan", "1. FC Köln",
+# "SS Lazio". TheSportsDB and API-Football often list the club without them.
+_PREFIX = re.compile(
+    r"^(?:1\.?\s*)?(?:a\.?f\.?c|f\.?c|c\.?f|s\.?c|a\.?c|a\.?s|s\.?s\.?c?|u\.?s|r\.?c\.?d|"
+    r"c\.?a|u\.?d|t\.?s\.?g|v\.?f\.?[bl]|f\.?s\.?v|r\.?b)\.?\s+(?=\S)", re.IGNORECASE)
+
+
+def plain_club_name(name: str) -> str:
+    """The club name without club-type words at either end:
+    "FC Barcelona" -> "Barcelona", "Arsenal FC" -> "Arsenal". A name that is
+    nothing but such words is returned unchanged."""
+    name = (name or "").strip()
+    plain = _PREFIX.sub("", _SUFFIX.sub("", name)).strip()
+    return plain or name
 
 _TEAM_PATTERNS = [
     # "Schedule: Arsenal", "Fixtures: Real Madrid"
@@ -229,14 +243,14 @@ def parse_plan_match(message: str) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 def _simplify(name: str) -> str:
-    name = _SUFFIX.sub("", (name or "").strip())
+    name = plain_club_name(name)
     return re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
 
 
 def find_team(name: str) -> Dict[str, Any]:
     """The football team TheSportsDB knows by this name."""
     wanted = _simplify(name)
-    tries = [_SUFFIX.sub("", name.strip()), name.strip()]
+    tries = [_SUFFIX.sub("", name.strip()), name.strip(), plain_club_name(name)]
     fallback = None
     for query in dict.fromkeys(t for t in tries if t):
         teams = _api("searchteams.php", t=query).get("teams") or []

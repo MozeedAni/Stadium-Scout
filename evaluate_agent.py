@@ -1193,6 +1193,36 @@ def test_48():
     return passed, {"boca": boca, "bad": bad, "asked": asked}
 
 
+# TEST 49: "FC Barcelona" finds the club both services list as "Barcelona"
+def test_49():
+    queries = []
+
+    def fake_sportsdb(endpoint, **params):
+        queries.append(params.get("t"))
+        teams = {"Barcelona": [{"strTeam": "Barcelona", "strSport": "Soccer", "strTeamAlternate": ""}]}
+        return {"teams": teams.get(params.get("t"))}
+
+    searched = []
+
+    def fake_football(endpoint, keep_seconds, **params):
+        searched.append(params.get("search"))
+        return [{"team": {"name": "Barcelona"}}] if params.get("search") == "Barcelona" else []
+
+    with patched(match_schedule, _api=fake_sportsdb, _cache={}):
+        sportsdb_team = match_schedule.find_team("FC Barcelona")["strTeam"]
+    with patched(stadium_fixtures, _api=fake_football):
+        football = stadium_fixtures.find_team("FC Barcelona")
+    names = {n: match_schedule.plain_club_name(n) for n in
+             ("FC Barcelona", "AC Milan", "1. FC Köln", "Arsenal FC", "Real Madrid", "FC")}
+    passed = (
+            sportsdb_team == "Barcelona" and "Barcelona" in queries
+            and (football or {}).get("team", {}).get("name") == "Barcelona" and searched == ["Barcelona"]
+            and names == {"FC Barcelona": "Barcelona", "AC Milan": "Milan", "1. FC Köln": "Köln",
+                          "Arsenal FC": "Arsenal", "Real Madrid": "Real Madrid", "FC": "FC"}
+    )
+    return passed, {"sportsdb": sportsdb_team, "queries": queries, "football": searched}
+
+
 # ---------------------------------------------------------
 # Test dataset
 # ---------------------------------------------------------
@@ -1246,6 +1276,7 @@ TESTS = [
     (46, "Directions links between stops", "Normal", test_46),
     (47, "Team colour theme", "Normal", test_47),
     (48, "TheSportsDB colours for other teams", "Edge case", test_48),
+    (49, "Club names with a prefix (FC Barcelona)", "Edge case", test_49),
 ]
 
 

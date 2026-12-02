@@ -671,7 +671,7 @@ _next_refused: Dict[str, bool] = {}
 
 def find_team(name: str) -> Optional[Dict[str, Any]]:
     """API-Football's best match for a team name: {"team": {...}, "venue": {...}} or None."""
-    term = _search_term(re.sub(r"\b(?:a\.?f\.?c|f\.?c|c\.?f|s\.?c)\.?$", "", name.strip(), flags=re.I))
+    term = _search_term(sportsdb.plain_club_name(name))  # "FC Barcelona" -> "Barcelona"
     if len(term) < 3:
         return None
     rows = _api("teams", VENUE_CACHE_SECONDS, search=term)

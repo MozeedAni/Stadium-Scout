@@ -1,9 +1,9 @@
 {
     "application": "Stadium Scout",
-    "evaluation_date": "2026-12-02T10:43:19.834122",
-    "test_cases": 48,
+    "evaluation_date": "2026-12-02T11:01:59.199141",
+    "test_cases": 49,
     "runs_per_test": 3,
-    "total_runs": 144,
+    "total_runs": 147,
     "pass_at_1": 1.0,
     "pass_power_k": 1.0,
     "pass_at_k": 1.0,
@@ -1160,6 +1160,30 @@
             "run": 3,
             "passed": true,
             "details": "{'boca': '#3986e5 #7eb0ee #b0cff5 #103f79', 'bad': '', 'asked': ['Boca Juniors', 'Bad Data FC', 'Nowhere Town']}"
+        },
+        {
+            "test_id": 49,
+            "test_name": "Club names with a prefix (FC Barcelona)",
+            "category": "Edge case",
+            "run": 1,
+            "passed": true,
+            "details": "{'sportsdb': 'Barcelona', 'queries': ['FC Barcelona', 'Barcelona'], 'football': ['Barcelona']}"
+        },
+        {
+            "test_id": 49,
+            "test_name": "Club names with a prefix (FC Barcelona)",
+            "category": "Edge case",
+            "run": 2,
+            "passed": true,
+            "details": "{'sportsdb': 'Barcelona', 'queries': ['FC Barcelona', 'Barcelona'], 'football': ['Barcelona']}"
+        },
+        {
+            "test_id": 49,
+            "test_name": "Club names with a prefix (FC Barcelona)",
+            "category": "Edge case",
+            "run": 3,
+            "passed": true,
+            "details": "{'sportsdb': 'Barcelona', 'queries': ['FC Barcelona', 'Barcelona'], 'football': ['Barcelona']}"
         }
     ]
 }
