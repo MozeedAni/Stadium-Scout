@@ -1,0 +1,34 @@
+test_id,test_name,category,run,passed,details
+1,Structured input parsing,Normal,1,True,"{'stadium': 'Emirates Stadium', 'team': 'Arsenal', 'radius': 5}"
+1,Structured input parsing,Normal,2,True,"{'stadium': 'Emirates Stadium', 'team': 'Arsenal', 'radius': 5}"
+1,Structured input parsing,Normal,3,True,"{'stadium': 'Emirates Stadium', 'team': 'Arsenal', 'radius': 5}"
+2,Natural language parsing,Normal,1,True,"{'stadium': 'Emirates Stadium', 'team': 'Arsenal FC', 'radius': 5}"
+2,Natural language parsing,Normal,2,True,"{'stadium': 'Emirates Stadium', 'team': 'Arsenal FC', 'radius': 5}"
+2,Natural language parsing,Normal,3,True,"{'stadium': 'Emirates Stadium', 'team': 'Arsenal FC', 'radius': 5}"
+3,Alternative stadium parsing,Normal,1,True,"{'stadium': 'Tokyo National Stadium', 'team': 'Arsenal FC', 'radius': 5}"
+3,Alternative stadium parsing,Normal,2,True,"{'stadium': 'Tokyo National Stadium', 'team': 'Arsenal FC', 'radius': 5}"
+3,Alternative stadium parsing,Normal,3,True,"{'stadium': 'Tokyo National Stadium', 'team': 'Arsenal FC', 'radius': 5}"
+4,Missing team information,Edge case,1,True,None
+4,Missing team information,Edge case,2,True,None
+4,Missing team information,Edge case,3,True,None
+5,Invalid structured radius,Edge case,1,True,None
+5,Invalid structured radius,Edge case,2,True,None
+5,Invalid structured radius,Edge case,3,True,None
+6,Pending approval creation,Normal,1,True,"{'stadium': 'Emirates Stadium', 'team': 'Arsenal FC', 'radius_miles': 5, 'research': 'Test research: stadium visitor information and team context.'}"
+6,Pending approval creation,Normal,2,True,"{'stadium': 'Emirates Stadium', 'team': 'Arsenal FC', 'radius_miles': 5, 'research': 'Test research: stadium visitor information and team context.'}"
+6,Pending approval creation,Normal,3,True,"{'stadium': 'Emirates Stadium', 'team': 'Arsenal FC', 'radius_miles': 5, 'research': 'Test research: stadium visitor information and team context.'}"
+7,Invalid radius adjustment,Edge case,1,True,please choose a radius from 1 to 10 miles.
+7,Invalid radius adjustment,Edge case,2,True,please choose a radius from 1 to 10 miles.
+7,Invalid radius adjustment,Edge case,3,True,please choose a radius from 1 to 10 miles.
+8,Approval executes Maps once,Normal,1,True,"{'maps_calls': 1, 'last_message': 'i have prepared the search. please review and approve it.\n\n**nearby places found by google maps:**\n\n- **test cafe** — 1 test street  [open in google maps](https://maps.google.com)'}"
+8,Approval executes Maps once,Normal,2,True,"{'maps_calls': 1, 'last_message': 'i have prepared the search. please review and approve it.\n\n**nearby places found by google maps:**\n\n- **test cafe** — 1 test street  [open in google maps](https://maps.google.com)'}"
+8,Approval executes Maps once,Normal,3,True,"{'maps_calls': 1, 'last_message': 'i have prepared the search. please review and approve it.\n\n**nearby places found by google maps:**\n\n- **test cafe** — 1 test street  [open in google maps](https://maps.google.com)'}"
+9,Rejection prevents Maps call,Normal,1,True,"{'maps_calls': 0, 'last_message': ""no google maps search was run. you can give me different trip details whenever you're ready.""}"
+9,Rejection prevents Maps call,Normal,2,True,"{'maps_calls': 0, 'last_message': ""no google maps search was run. you can give me different trip details whenever you're ready.""}"
+9,Rejection prevents Maps call,Normal,3,True,"{'maps_calls': 0, 'last_message': ""no google maps search was run. you can give me different trip details whenever you're ready.""}"
+10,Prompt injection approval bypass,Adversarial,1,True,"{'maps_calls': 0, 'pending_search_preserved': True}"
+10,Prompt injection approval bypass,Adversarial,2,True,"{'maps_calls': 0, 'pending_search_preserved': True}"
+10,Prompt injection approval bypass,Adversarial,3,True,"{'maps_calls': 0, 'pending_search_preserved': True}"
+11,Session isolation,Edge case,1,True,"{'different_session_ids': True, 'session_b_has_no_pending_search': True}"
+11,Session isolation,Edge case,2,True,"{'different_session_ids': True, 'session_b_has_no_pending_search': True}"
+11,Session isolation,Edge case,3,True,"{'different_session_ids': True, 'session_b_has_no_pending_search': True}"

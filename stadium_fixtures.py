@@ -1,0 +1,699 @@
+"""Is there a game at this stadium on the visitor's date? (API-Football)
+
+Uses the API-Football v3 key in apifootball.env (API_FOOTBALL_API_KEY),
+read-only. Given a stadium, a date and (optionally) the visitor's time, it:
+
+1. finds the stadium in API-Football's venue list,
+2. reads every fixture on that date (one request, cached),
+3. keeps the ones played at that stadium,
+4. builds a matchday timeline around the kick-off, or reports that there is
+   no game so the itinerary can be built around the visitor's own time.
+
+API-Football's free plan only reads fixtures for a few days around today. For
+dates further out it falls back to TheSportsDB (match_schedule.py): it finds
+the teams that play at the stadium (API-Football's /teams?venue=, which has no
+date limit), reads their upcoming fixtures, and keeps the games at that
+stadium on that date. TheSportsDB's eventsday.php is only a last resort: on
+the free key it returns just 3 games for the whole world.
+
+Every game is labelled honestly: "kick-off confirmed" when the source gives a
+time, "game listed, time TBC" when it doesn't. The kick-off timeline is only
+built for a confirmed time.
+
+Standard library only. Try it on its own:
+
+    python3 stadium_fixtures.py "Emirates Stadium, London" 2026-12-03 19:00
+
+Free plan limits: 100 requests a day, and fixtures can only be read for a
+short window of dates around today (API-Football says which). When a date is
+outside that window, the result says the game could not be checked; it never
+claims there is no game.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import threading
+import time
+import unicodedata
+from datetime import date as date_cls, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # Python < 3.9
+    ZoneInfo = None  # type: ignore
+
+import match_schedule as sportsdb  # TheSportsDB fixtures (the fallback source)
+
+ENV_FILE = Path(__file__).resolve().parent / "apifootball.env"
+try:
+    from dotenv import load_dotenv
+    load_dotenv(ENV_FILE)
+except ImportError:  # no python-dotenv: read KEY=value lines ourselves
+    if ENV_FILE.exists():
+        for _line in ENV_FILE.read_text().splitlines():
+            if "=" in _line and not _line.lstrip().startswith("#"):
+                _name, _value = _line.split("=", 1)
+                os.environ.setdefault(_name.strip(), _value.strip().strip("'\""))
+
+API_ROOT = "https://v3.football.api-sports.io"
+TIMEOUT_SECONDS = 15
+FIXTURE_CACHE_SECONDS = 600       # fixtures on a date
+VENUE_CACHE_SECONDS = 86400       # venues rarely change
+MATCH_LENGTH = timedelta(minutes=110)  # 90 minutes + half-time + stoppage time
+FREE_WINDOW_SECONDS = 3 * 3600    # how long to trust the free plan's date window
+MAX_SPORTSDB_TEAMS = 2            # team schedules read per check (TheSportsDB: 30 requests/min)
+CONFIRMED, TIME_TBC = "kick-off confirmed", "game listed, time TBC"
+
+# Countries with a single time zone, so kick-offs can be shown in local time.
+# Anything else is shown in UTC and labelled as such.
+COUNTRY_TIMEZONES = {
+    "England": "Europe/London", "Scotland": "Europe/London", "Wales": "Europe/London",
+    "Northern-Ireland": "Europe/London", "Ireland": "Europe/Dublin",
+    "Spain": "Europe/Madrid", "Italy": "Europe/Rome", "Germany": "Europe/Berlin",
+    "France": "Europe/Paris", "Netherlands": "Europe/Amsterdam",
+    "Belgium": "Europe/Brussels", "Portugal": "Europe/Lisbon",
+    "Switzerland": "Europe/Zurich", "Austria": "Europe/Vienna",
+    "Denmark": "Europe/Copenhagen", "Sweden": "Europe/Stockholm",
+    "Norway": "Europe/Oslo", "Poland": "Europe/Warsaw", "Czech-Republic": "Europe/Prague",
+    "Greece": "Europe/Athens", "Turkey": "Europe/Istanbul", "Croatia": "Europe/Zagreb",
+    "Serbia": "Europe/Belgrade", "Ukraine": "Europe/Kyiv", "Romania": "Europe/Bucharest",
+    "Hungary": "Europe/Budapest", "Japan": "Asia/Tokyo", "South-Korea": "Asia/Seoul",
+    "Saudi-Arabia": "Asia/Riyadh", "Qatar": "Asia/Qatar",
+    "United-Arab-Emirates": "Asia/Dubai", "Egypt": "Africa/Cairo",
+    "Morocco": "Africa/Casablanca", "South-Africa": "Africa/Johannesburg",
+    "Nigeria": "Africa/Lagos", "Argentina": "America/Argentina/Buenos_Aires",
+    "Colombia": "America/Bogota", "Chile": "America/Santiago", "Peru": "America/Lima",
+    "Uruguay": "America/Montevideo",
+}
+
+
+class FixtureError(Exception):
+    """A lookup problem worth showing to the visitor as-is."""
+
+    def __init__(self, message: str, outside_window: bool = False):
+        super().__init__(message)
+        self.outside_window = outside_window
+
+
+# ---------------------------------------------------------------------------
+# HTTP
+# ---------------------------------------------------------------------------
+
+_cache: Dict[str, Tuple[float, Any]] = {}
+_cache_lock = threading.Lock()
+
+# The date range the free plan accepts, learned from its own error message
+# ("try from 2026-12-01 to 2026-12-03"), so later checks outside it skip
+# straight to TheSportsDB without spending a request.
+_free_window: Dict[str, Any] = {}
+
+
+def outside_free_window(visit_date: str) -> bool:
+    window = _free_window.get("range")
+    if not window or time.time() - _free_window.get("learned", 0) > FREE_WINDOW_SECONDS:
+        return False
+    return not (window[0] <= visit_date <= window[1])
+
+
+def api_key() -> str:
+    return os.getenv("API_FOOTBALL_API_KEY", "").strip().strip("'\"")
+
+
+def _api(endpoint: str, keep_seconds: int, **params: Any) -> List[Dict[str, Any]]:
+    """GET one API-Football endpoint and return its "response" list (cached)."""
+    key = api_key()
+    if not key:
+        raise FixtureError(
+            "API-Football is not configured. Add API_FOOTBALL_API_KEY to apifootball.env."
+        )
+    url = f"{API_ROOT}/{endpoint}?{urlencode(params)}"
+    now = time.time()
+    with _cache_lock:
+        hit = _cache.get(url)
+        if hit and now - hit[0] < keep_seconds:
+            return hit[1]
+
+    request = Request(url, headers={"x-apisports-key": key, "Accept": "application/json"})
+    try:
+        with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            data = json.loads(response.read().decode("utf-8", errors="replace") or "{}")
+    except HTTPError as exc:
+        if exc.code == 429:
+            raise FixtureError(
+                "API-Football's free plan allows only a few requests a minute and that "
+                "limit was reached. Please wait a minute and try again."
+            ) from exc
+        raise FixtureError(f"API-Football returned an error (HTTP {exc.code}).") from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise FixtureError("I couldn't reach API-Football just now. Please try again.") from exc
+    except ValueError as exc:
+        raise FixtureError("API-Football sent a response I couldn't read.") from exc
+
+    # API-Football reports problems (bad key, plan limits, daily quota) in
+    # "errors" with HTTP 200: a list when empty, a dict when not.
+    errors = data.get("errors") if isinstance(data, dict) else None
+    if errors:
+        messages = errors.values() if isinstance(errors, dict) else errors
+        detail = " ".join(str(m) for m in messages)
+        if isinstance(errors, dict) and "plan" in errors:
+            window = re.search(r"from (\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})", detail)
+            if window:
+                _free_window.update(range=(window[1], window[2]), learned=time.time())
+            raise FixtureError(f"API-Football's free plan can't check that date: {detail}",
+                               outside_window=True)
+        if isinstance(errors, dict) and ("requests" in errors or "rateLimit" in errors):
+            raise FixtureError(f"API-Football's request limit was reached: {detail}")
+        raise FixtureError(f"API-Football reported a problem: {detail}")
+
+    result = data.get("response") or [] if isinstance(data, dict) else []
+    with _cache_lock:
+        _cache[url] = (now, result)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Reading the visitor's date and time
+# ---------------------------------------------------------------------------
+
+_MONTHS = {m: i for i, m in enumerate(
+    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
+_MONTH_RE = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+
+_DATE_PATTERNS = [
+    # 2026-12-03
+    (re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b"), lambda m: (int(m[1]), int(m[2]), int(m[3]))),
+    # 3 December 2026, 3rd Dec
+    (re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH_RE}\.?(?:,?\s+(\d{{4}}))?\b", re.I),
+     lambda m: (int(m[3]) if m[3] else None, _MONTHS[m[2][:3].lower()], int(m[1]))),
+    # December 3, 2026 / Dec 3rd
+    (re.compile(rf"\b{_MONTH_RE}\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(\d{{4}}))?\b", re.I),
+     lambda m: (int(m[3]) if m[3] else None, _MONTHS[m[1][:3].lower()], int(m[2]))),
+]
+_RELATIVE_DAY = re.compile(r"\b(today|tonight|tomorrow|yesterday)\b", re.I)
+_TIME_RE = re.compile(
+    r"\b(?:at|from|around|by|@)?\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)(?!\w)"
+    r"|\b(?:at|from|around|by|@)\s*(\d{1,2}):(\d{2})\b"
+    r"|\b(\d{1,2}):(\d{2})\b",
+    re.I,
+)
+# Words left dangling once a date or time is cut out of a sentence.
+_DANGLING = re.compile(r"\s+(?:on|at|for|from|around|by|this|the)(?=\s*(?:,|\||;|\band\b|$))", re.I)
+
+
+def parse_visit_when(message: str, today: Optional[date_cls] = None) -> Tuple[Optional[str], Optional[str], str]:
+    """Find a visit date and time in free text.
+
+    Returns (date "YYYY-MM-DD" or None, time "HH:MM" or None, message with the
+    date and time phrases removed so the stadium name stays clean).
+    """
+    today = today or date_cls.today()
+    text = message
+    found_date: Optional[str] = None
+
+    for pattern, parts in _DATE_PATTERNS:
+        match = pattern.search(text)
+        if not match:
+            continue
+        year, month, day = parts(match)
+        try:
+            candidate = date_cls(year or today.year, month, day)
+        except ValueError:
+            continue
+        if year is None and candidate < today - timedelta(days=1):
+            candidate = candidate.replace(year=today.year + 1)  # "3 Jan" means the next one
+        found_date = candidate.isoformat()
+        text = text[:match.start()] + text[match.end():]
+        break
+
+    if found_date is None:
+        match = _RELATIVE_DAY.search(text)
+        if match:
+            offset = {"yesterday": -1, "tomorrow": 1}.get(match[1].lower(), 0)
+            found_date = (today + timedelta(days=offset)).isoformat()
+            text = text[:match.start()] + text[match.end():]
+
+    found_time: Optional[str] = None
+    match = _TIME_RE.search(text)
+    if match:
+        if match[1]:
+            hour, minute = int(match[1]), int(match[2] or 0)
+            meridiem = match[3].lower().replace(".", "")
+            if hour == 12:
+                hour = 0
+            if meridiem == "pm":
+                hour += 12
+        else:
+            hour, minute = int(match[4] or match[6]), int(match[5] or match[7])
+        if 0 <= hour <= 23 and 0 <= minute <= 59:
+            found_time = f"{hour:02d}:{minute:02d}"
+            text = text[:match.start()] + text[match.end():]
+
+    text = re.sub(r"\s*[|;]\s*(?:date|day|time|kick-?off)\s*:\s*(?=[|;]|$)", "", text, flags=re.I)
+    text = _DANGLING.sub("", text)
+    text = re.sub(r"\s{2,}", " ", text).replace(" ,", ",").strip()
+    return found_date, found_time, text
+
+
+# ---------------------------------------------------------------------------
+# Venue and fixture lookups
+# ---------------------------------------------------------------------------
+
+def _simplify(name: str) -> str:
+    """"Estadio Santiago Bernabéu" -> "estadio santiago bernabeu"."""
+    plain = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", " ", plain.lower()).strip()
+
+
+def _search_term(stadium: str) -> str:
+    """API-Football's venue search takes letters, digits and spaces (3+ chars)."""
+    name = stadium.split(",")[0]
+    return re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 ]+", " ", name)).strip()
+
+
+def find_venue(stadium: str) -> Optional[Dict[str, Any]]:
+    """Best API-Football venue for the visitor's stadium text, or None."""
+    term = _search_term(stadium)
+    if len(term) < 3:
+        return None
+    venues = _api("venues", VENUE_CACHE_SECONDS, search=term)
+    if not venues:
+        # "Emirates Stadium" may be listed as "Emirates": retry without the generic word.
+        shorter = re.sub(r"\b(?:stadium|stadion|stadio|estadio|arena|park|ground)\b", "",
+                         term, flags=re.I).strip()
+        if len(shorter) >= 3 and shorter != term:
+            venues = _api("venues", VENUE_CACHE_SECONDS, search=shorter)
+    if not venues:
+        return None
+
+    wanted = _simplify(stadium.split(",")[0])
+    rest = _simplify(" ".join(stadium.split(",")[1:]))
+
+    def score(venue: Dict[str, Any]) -> Tuple[int, int, int]:
+        name = _simplify(venue.get("name") or "")
+        city = _simplify(venue.get("city") or "")
+        exact = 2 if name == wanted else 1 if wanted in name or name in wanted else 0
+        in_city = 1 if city and rest and (city in rest or rest in city) else 0
+        return exact, in_city, int(venue.get("capacity") or 0)
+
+    return max(venues, key=score)
+
+
+def local_timezone(country: str) -> Optional[str]:
+    zone = COUNTRY_TIMEZONES.get((country or "").strip())
+    if zone and ZoneInfo is not None:
+        try:
+            ZoneInfo(zone)
+            return zone
+        except Exception:
+            return None
+    return None
+
+
+def _same_venue(fixture_venue: Dict[str, Any], venue: Optional[Dict[str, Any]], stadium: str) -> bool:
+    if venue and venue.get("id") and fixture_venue.get("id"):
+        return fixture_venue["id"] == venue["id"]
+    # Some fixtures (or stadiums) have no venue ID, only a name: compare names.
+    names = {_simplify(stadium.split(",")[0])}
+    if venue:
+        names.add(_simplify(venue.get("name") or ""))
+    listed = _simplify(fixture_venue.get("name") or "")
+    if venue and venue.get("city") and fixture_venue.get("city"):
+        ours, theirs = _simplify(venue["city"]), _simplify(fixture_venue["city"])
+        if ours not in theirs and theirs not in ours:
+            return False
+    return len(listed) >= 5 and any(
+        len(n) >= 5 and (n == listed or n in listed or listed in n) for n in names
+    )
+
+
+def _fixture(item: Dict[str, Any], tz_name: Optional[str]) -> Dict[str, Any]:
+    fixture, league, teams = item.get("fixture") or {}, item.get("league") or {}, item.get("teams") or {}
+    status = fixture.get("status") or {}
+    kickoff = datetime.fromtimestamp(int(fixture.get("timestamp") or 0), tz=timezone.utc)
+    if tz_name:
+        kickoff = kickoff.astimezone(ZoneInfo(tz_name))
+    home = (teams.get("home") or {}).get("name") or ""
+    away = (teams.get("away") or {}).get("name") or ""
+    venue = fixture.get("venue") or {}
+    return {
+        "id": str(fixture.get("id") or ""),
+        "event": f"{home} vs {away}",
+        "home": home,
+        "away": away,
+        "league": league.get("name") or "",
+        "round": league.get("round") or "",
+        "kickoff": kickoff.isoformat(),
+        "timezone": tz_name or "UTC",
+        # "TBD" = time to be defined; "NS" = not started (time confirmed).
+        "time_known": status.get("short") not in ("TBD", "PST", "CANC"),
+        "status": status.get("long") or "",
+        "status_short": status.get("short") or "",
+        "venue": venue.get("name") or "",
+        "city": venue.get("city") or "",
+        "source": "API-Football",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Fallback: TheSportsDB, for dates outside API-Football's free window
+# ---------------------------------------------------------------------------
+
+_YOUTH_OR_WOMEN = re.compile(r"\s(?:w|women|ladies|u\d{2}|ii|b)$", re.I)
+
+
+def home_teams(venue: Optional[Dict[str, Any]]) -> List[str]:
+    """Teams that play at this API-Football venue, first team first."""
+    if not venue or not venue.get("id"):
+        return []
+    try:
+        rows = _api("teams", VENUE_CACHE_SECONDS, venue=venue["id"])
+    except FixtureError:
+        return []
+    names = [((row.get("team") or {}).get("name") or "").strip() for row in rows]
+    names = [n for n in names if n]
+    return sorted(names, key=lambda n: bool(_YOUTH_OR_WOMEN.search(n)))
+
+
+def _from_sportsdb(fixture: Dict[str, Any], tz_name: Optional[str]) -> Dict[str, Any]:
+    """A match_schedule fixture in this module's shape (kick-off in local time)."""
+    kickoff = datetime.fromisoformat(fixture["kickoff"])
+    if tz_name:
+        kickoff = kickoff.astimezone(ZoneInfo(tz_name))
+    status = fixture.get("status") or ""
+    return {
+        "id": fixture.get("id") or "",
+        "event": fixture.get("event") or "",
+        "home": fixture.get("home") or "",
+        "away": fixture.get("away") or "",
+        "league": fixture.get("league") or "",
+        "round": f"Round {fixture['round']}" if fixture.get("round") else "",
+        "kickoff": kickoff.isoformat(),
+        "timezone": tz_name or "UTC",
+        "time_known": bool(fixture.get("time_known")) and status.upper() not in (
+            "PST", "POSTPONED", "CANC", "CANCELLED", "TBD"),
+        "status": {"NS": "Not Started"}.get(status, status),
+        "venue": fixture.get("venue") or "",
+        "city": fixture.get("city") or "",
+        "source": "TheSportsDB",
+    }
+
+
+def _local_date(fixture: Dict[str, Any], fallback: str) -> str:
+    """The match day at the stadium (a late kick-off can be the next day in UTC)."""
+    if not fixture.get("time_known"):
+        return fallback
+    return datetime.fromisoformat(fixture["kickoff"]).date().isoformat()
+
+
+def check_with_sportsdb(stadium: str, visit_date: str, venue: Optional[Dict[str, Any]],
+                        tz_name: Optional[str], team: Optional[str]) -> Dict[str, Any]:
+    """Look for a game at the stadium on the date in the home teams' TheSportsDB fixtures.
+
+    Returns {"checked", "fixtures", "error", "note"}. "checked" is True only when
+    the fixtures found reach the visit date, so a miss really means "no game".
+    """
+    venue_teams = home_teams(venue)
+    candidates: List[str] = []
+    for name in venue_teams + ([team] if team else []):
+        if name and _simplify(name) not in {_simplify(c) for c in candidates}:
+            candidates.append(name)
+    candidates = candidates[:MAX_SPORTSDB_TEAMS]
+    venue_team_names = {_simplify(n) for n in venue_teams}
+
+    found: Dict[str, Dict[str, Any]] = {}
+    covered_until = ""
+    read_teams: List[str] = []
+    for name in candidates:
+        try:
+            schedule = sportsdb.team_schedule(name, limit=40)
+        except sportsdb.ScheduleError:
+            continue
+        read_teams.append(schedule.get("team") or name)
+        for raw in schedule.get("fixtures") or []:
+            covered_until = max(covered_until, raw.get("date") or "")
+            if raw.get("date") and abs((datetime.strptime(raw["date"], "%Y-%m-%d")
+                                        - datetime.strptime(visit_date, "%Y-%m-%d")).days) > 1:
+                continue
+            game = _from_sportsdb(raw, tz_name)
+            if _local_date(game, raw.get("date") or "") != visit_date:
+                continue
+            at_venue = _same_venue({"name": game["venue"], "city": game["city"]}, venue, stadium)
+            if not at_venue and not game["venue"]:
+                # No venue listed: a home game for the stadium's own club counts.
+                at_venue = _simplify(game["home"]) in venue_team_names
+            if at_venue:
+                found.setdefault(game["id"] or game["event"], game)
+
+    if not read_teams:
+        # No club to follow: eventsday.php (3 games worldwide on the free key)
+        # can show a game but can never prove there isn't one.
+        try:
+            day = sportsdb._api("eventsday.php", d=visit_date, s="Soccer").get("events") or []
+        except sportsdb.ScheduleError:
+            day = []
+        for event in day:
+            game = _from_sportsdb(sportsdb._fixture(event), tz_name)
+            if _same_venue({"name": game["venue"], "city": game["city"]}, venue, stadium):
+                found.setdefault(game["id"] or game["event"], game)
+        if found:
+            return {"checked": True, "fixtures": list(found.values()), "note": ""}
+        return {"checked": False, "fixtures": [], "error": (
+            "I couldn't work out which club plays at this stadium, so TheSportsDB "
+            "couldn't be checked for that date.")}
+
+    games = sorted(found.values(), key=lambda f: f["kickoff"])
+    teams_text = " and ".join(read_teams)
+    if games:
+        return {"checked": True, "fixtures": games, "note": ""}
+    if covered_until and covered_until >= visit_date:
+        return {"checked": True, "fixtures": [], "note": (
+            f"Checked {teams_text}'s listed fixtures on TheSportsDB; cup games are "
+            "sometimes added late, so confirm with the club before you travel.")}
+    until = f" only go up to {covered_until}" if covered_until else " don't reach that far yet"
+    return {"checked": False, "fixtures": [], "error": (
+        f"That date is outside API-Football's free window, and {teams_text}'s fixtures "
+        f"on TheSportsDB{until}, so I can't confirm whether there's a game on {visit_date}.")}
+
+
+def check_stadium_date(stadium: str, visit_date: str, visit_time: Optional[str] = None,
+                       team: Optional[str] = None) -> Dict[str, Any]:
+    """Is there a game at `stadium` on `visit_date`? Never raises.
+
+    `team` (the club the visitor supports) is an extra club to follow on
+    TheSportsDB if the stadium's own clubs can't be found.
+
+    Returns {"checked": bool, "fixtures": [...], "venue": {...} or None,
+             "timezone": str, "source": "API-Football" | "TheSportsDB" | None,
+             "visit_date": str, "visit_time": str or None,
+             "note": str, "error": str (when not checked)}
+    """
+    result: Dict[str, Any] = {
+        "checked": False, "fixtures": [], "venue": None, "timezone": "UTC", "source": None,
+        "stadium": stadium, "visit_date": visit_date, "visit_time": visit_time, "note": "",
+    }
+    try:
+        datetime.strptime(visit_date, "%Y-%m-%d")
+    except ValueError:
+        result["error"] = f"“{visit_date}” isn't a date I can read. Please use YYYY-MM-DD."
+        return result
+
+    try:
+        try:
+            venue = find_venue(stadium)
+        except FixtureError:
+            venue = None  # still worth trying TheSportsDB by name
+        tz_name = local_timezone(venue.get("country", "")) if venue else None
+        result.update(venue=venue, timezone=tz_name or "UTC")
+
+        # 1. API-Football, when the date is inside the free plan's window.
+        api_problem = ""
+        if not outside_free_window(visit_date):
+            try:
+                day = _api("fixtures", FIXTURE_CACHE_SECONDS,
+                           date=visit_date, timezone=tz_name or "UTC")
+                games = [
+                    _fixture(item, tz_name) for item in day
+                    if _same_venue((item.get("fixture") or {}).get("venue") or {}, venue, stadium)
+                ]
+                result.update(checked=True, source="API-Football",
+                              fixtures=sorted(games, key=lambda f: f["kickoff"]))
+                return result
+            except FixtureError as exc:
+                if not exc.outside_window:
+                    api_problem = str(exc)  # e.g. rate limit: TheSportsDB may still help
+
+        # 2. TheSportsDB, for dates further out (or if API-Football failed).
+        fallback = check_with_sportsdb(stadium, visit_date, venue, tz_name, team)
+        result.update(source="TheSportsDB", checked=fallback["checked"],
+                      fixtures=fallback["fixtures"], note=fallback.get("note", ""))
+        if not fallback["checked"]:
+            result["error"] = " ".join(p for p in (api_problem, fallback.get("error", "")) if p)
+    except Exception as exc:  # unexpected data shape: report, don't crash the chat
+        print(f"[Game check warning] {exc!r}")
+        result["error"] = "The game check failed unexpectedly."
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Itinerary timeline
+# ---------------------------------------------------------------------------
+
+def _clock(moment: datetime) -> str:
+    return moment.strftime("%I:%M %p").lstrip("0")
+
+
+def matchday_timeline(fixture: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """Suggested stops anchored on the confirmed kick-off."""
+    kickoff = datetime.fromisoformat(fixture["kickoff"])
+    final_whistle = kickoff + MATCH_LENGTH
+    first = kickoff - timedelta(hours=4, minutes=30)
+    meal = "Breakfast" if first.hour < 11 else "Lunch" if first.hour < 15 else "Late lunch"
+    return [
+        (_clock(first), f"{meal} and coffee near the stadium"),
+        (_clock(kickoff - timedelta(hours=3)), "Explore the stadium neighbourhood"),
+        (_clock(kickoff - timedelta(hours=2)), "Pre-match food and drinks"),
+        (_clock(kickoff - timedelta(minutes=75)), "Arrive at the stadium, find your seat, soak up the atmosphere"),
+        (_clock(kickoff), f"KICK-OFF: {fixture['event']} (confirmed)"),
+        (_clock(final_whistle), "Expected final whistle; let the crowds thin out"),
+        (_clock(final_whistle + timedelta(minutes=40)), "Post-match dinner"),
+    ]
+
+
+def visit_timeline(visit_time: str) -> List[Tuple[str, str]]:
+    """Suggested stops for a non-matchday visit, starting at the visitor's time."""
+    start = datetime.strptime(visit_time, "%H:%M")
+    return [
+        (_clock(start), "Arrive at the stadium; stadium tour or museum if offered"),
+        (_clock(start + timedelta(hours=1, minutes=30)), "Club shop and photos outside the ground"),
+        (_clock(start + timedelta(hours=2)), "Food and drinks nearby"),
+        (_clock(start + timedelta(hours=3, minutes=30)), "Explore the neighbourhood"),
+        (_clock(start + timedelta(hours=5)), "Dinner"),
+    ]
+
+
+def time_label(fixture: Dict[str, Any]) -> str:
+    return CONFIRMED if fixture.get("time_known") else TIME_TBC
+
+
+def kickoff_text(fixture: Dict[str, Any]) -> str:
+    """"Thu 3 Dec 2026 · 8:00 PM local time (Europe/London) · kick-off confirmed"."""
+    kickoff = datetime.fromisoformat(fixture["kickoff"])
+    day = f"{kickoff:%a} {kickoff.day} {kickoff:%b %Y}"
+    if not fixture.get("time_known"):
+        return f"{day} · {TIME_TBC}"
+    zone = fixture.get("timezone") or "UTC"
+    label = "UTC" if zone == "UTC" else f"local time ({zone})"
+    return f"{day} · {_clock(kickoff)} {label} · {CONFIRMED}"
+
+
+def _time_note(fixture: Dict[str, Any], visit_time: Optional[str]) -> str:
+    """Compare the visitor's time with the kick-off."""
+    if not visit_time or not fixture.get("time_known"):
+        return ""
+    kickoff = datetime.fromisoformat(fixture["kickoff"])
+    hour, minute = map(int, visit_time.split(":"))
+    arrive = kickoff.replace(hour=hour, minute=minute)
+    if arrive > kickoff + MATCH_LENGTH:
+        return (f"You said {_clock(arrive)}, which is after the expected final whistle "
+                f"({_clock(kickoff + MATCH_LENGTH)}). Arrive earlier if you want to see the game.")
+    if arrive > kickoff - timedelta(minutes=45):
+        return (f"You said {_clock(arrive)}, which is close to or after kick-off "
+                f"({_clock(kickoff)}). Aim to be at the stadium by "
+                f"{_clock(kickoff - timedelta(minutes=75))} to get in comfortably.")
+    return f"You said {_clock(arrive)}: that leaves time before kick-off at {_clock(kickoff)}."
+
+
+def _visit_lines(visit_time: Optional[str]) -> List[str]:
+    if not visit_time:
+        return []
+    return ["", "**Suggested day (from your arrival time):**"] + [
+        f"- {t} — {what}" for t, what in visit_timeline(visit_time)]
+
+
+def summary_markdown(check: Dict[str, Any]) -> str:
+    """What the visitor sees about the game check (does not depend on the LLM)."""
+    stadium = (check.get("venue") or {}).get("name") or check.get("stadium")
+    when = check["visit_date"] + (f" at {check['visit_time']}" if check.get("visit_time") else "")
+    source = check.get("source") or "the fixture sources"
+    head = f"**Game check for {stadium} on {when}**"
+    if not check.get("checked"):
+        return (f"{head}: I couldn't confirm whether there is a game. "
+                f"{check.get('error', '')}\n\nI'll plan a flexible itinerary instead; "
+                "check the club's official fixture list before you travel.")
+    fixtures = check["fixtures"]
+    note = [f"", f"*{check['note']}*"] if check.get("note") else []
+    if not fixtures:
+        lines = [f"{head}: {source} lists **no game** at this stadium that day, so the "
+                 "itinerary is built around your visit time."]
+        return "\n".join(lines + note + _visit_lines(check.get("visit_time")))
+
+    main = fixtures[0]
+    lines = [f"{head} (source: {source}): there is a game! ⚽", ""]
+    for fixture in fixtures:
+        competition = " · ".join(p for p in (fixture["league"], fixture["round"]) if p)
+        lines.append(f"- **{fixture['event']}** — {kickoff_text(fixture)}"
+                     + (f" · {competition}" if competition else ""))
+    lines += note
+    if main.get("time_known"):
+        time_note = _time_note(main, check.get("visit_time"))
+        if time_note:
+            lines += ["", time_note]
+        lines += ["", "**Matchday timeline (built around the confirmed kick-off):**"]
+        lines += [f"- {t} — {what}" for t, what in matchday_timeline(main)]
+    else:
+        lines += ["", "The game is listed but its kick-off time isn't confirmed yet, so I "
+                  "won't guess one. Check again closer to the day; expect big crowds and "
+                  "busy pubs around the stadium."]
+        lines += _visit_lines(check.get("visit_time"))
+    return "\n".join(lines)
+
+
+def llm_context(check: Dict[str, Any]) -> str:
+    """Facts handed to the itinerary writer."""
+    source = check.get("source") or "fixture sources"
+    if not check.get("checked"):
+        return (f"Fixture check: could not be completed. Reason: {check.get('error', 'unknown')}. "
+                "Do not say whether there is a game; build a flexible itinerary and tell the "
+                "visitor to confirm fixtures.")
+    if not check["fixtures"]:
+        when = check.get("visit_time") or "not given"
+        return (f"Fixture check ({source}): NO game listed at this stadium on "
+                f"{check['visit_date']}. Visitor's arrival time: {when}. Build a non-matchday "
+                "itinerary (stadium tour, club shop, food, neighbourhood) starting at that time.")
+    main = check["fixtures"][0]
+    lines = [
+        f"Fixture at this stadium ({source}), {time_label(main)}:",
+        f"- Match: {main['event']}",
+        f"- Competition: {main['league']} {main['round']}".rstrip(),
+        f"- Kick-off: {kickoff_text(main)}",
+        f"- Venue: {main['venue']}, {main['city']}".rstrip(", "),
+    ]
+    if main.get("time_known"):
+        lines.append("Use exactly these suggested times for the itinerary:")
+        lines += [f"  {t} - {what}" for t, what in matchday_timeline(main)]
+        note = _time_note(main, check.get("visit_time"))
+        if note:
+            lines.append(f"Visitor's time: {note}")
+    else:
+        lines.append("The kick-off time is NOT confirmed. Never state or guess a kick-off "
+                     "time; say 'time TBC'. Plan from the visitor's arrival time "
+                     f"({check.get('visit_time') or 'not given'}) and keep the match slot flexible.")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 3:
+        print('Usage: python3 stadium_fixtures.py "Emirates Stadium, London" 2026-12-03 [19:00] [Arsenal]')
+        sys.exit(1)
+    outcome = check_stadium_date(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None,
+                                 team=sys.argv[4] if len(sys.argv) > 4 else None)
+    print(summary_markdown(outcome))

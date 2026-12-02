@@ -1,0 +1,1097 @@
+"""
+Soccer Itinerary Agent — Milestone II
+-------------------------------------
+A public-facing, read-only soccer travel assistant.
+
+Architecture:
+- Ollama (Llama 3.2 by default) writes responses; Python controls tool routing.
+- DuckDuckGo searches for stadium/team context.
+- Google Maps finds nearby restaurants, bars, and attractions.
+- A visible human approval gate sits between preparing and executing a Maps search.
+- Each Gradio session has its own history and pending action.
+- The interface (sidebar menu, header, banner, chat bubbles) lives in the
+  scout_ui package; the banner shows a random photo from the Images folder.
+
+Install:
+    pip install -r requirements.txt
+
+Configure a .env file:
+    GOOGLE_MAPS_API_KEY=your_google_maps_key
+    OLLAMA_MODEL=llama3.2:3b
+    OLLAMA_BASE_URL=http://localhost:11434
+
+Run:
+    python milestone2.py
+
+Public Gradio link:
+    SHARE=1 python milestone2.py
+    (or set SHARE=1 in your environment)
+
+Safety:
+- Maps and web tools are read-only.
+- No emails, payments, bookings, deletions, or external account actions.
+- The visitor must approve the displayed Maps search arguments.
+- Per-session limits are enforced in Python.
+"""
+
+import json
+import os
+import re
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote_plus
+import gradio as gr
+from dotenv import load_dotenv
+from langchain_ollama import OllamaLLM
+
+import match_schedule as schedule  # match fixtures and venues (TheSportsDB)
+import stadium_fixtures as game_check  # is there a game at the stadium that day? (API-Football)
+import scout_ui as ui  # interface: HTML shell, CSS, JS, artwork, chat rendering
+
+try:
+    import googlemaps
+except ImportError:
+    googlemaps = None
+
+try:
+    from ddgs import DDGS
+except ImportError:
+    DDGS = None
+
+try:
+    from langchain_community.tools import DuckDuckGoSearchRun
+except ImportError:
+    DuckDuckGoSearchRun = None
+
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+
+load_dotenv()
+
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "").strip()
+
+MAX_TURNS_PER_SESSION = int(os.getenv("MAX_TURNS_PER_SESSION", "12"))
+MAX_TOOL_CALLS_PER_SESSION = int(os.getenv("MAX_TOOL_CALLS_PER_SESSION", "8"))
+MAX_SEARCH_RESULTS = int(os.getenv("MAX_SEARCH_RESULTS", "5"))
+MAX_RADIUS_MILES = 10
+DEFAULT_RADIUS_MILES = 5
+MAX_HISTORY_MESSAGES = 4      # recent messages sent to the model (short prompts run faster)
+MAX_HISTORY_CHARS = 400       # each history message is cut to this length for the model
+MAX_RESEARCH_SNIPPETS = 3     # DuckDuckGo results sent to the model
+SNIPPET_CHARS = 200           # each snippet is cut to this length
+MAX_OUTPUT_TOKENS = 450
+
+# Initialize Ollama once. Conversation history itself is NOT global.
+llm = OllamaLLM(
+    model=OLLAMA_MODEL,
+    base_url=OLLAMA_BASE_URL,
+    temperature=0.2,
+    num_predict=MAX_OUTPUT_TOKENS,
+)
+
+gmaps = None
+if GOOGLE_MAPS_API_KEY and googlemaps is not None:
+    try:
+        gmaps = googlemaps.Client(key=GOOGLE_MAPS_API_KEY)
+    except Exception as exc:
+        print(f"[Google Maps initialization warning] {exc}")
+
+
+# ---------------------------------------------------------------------------
+# Session state
+# ---------------------------------------------------------------------------
+
+def new_session() -> Dict[str, Any]:
+    return {
+        "session_id": str(uuid.uuid4()),
+        "history": [],
+        "turns": 0,
+        "tool_calls": 0,
+        "pending_search": None,
+        "last_activity": time.time(),
+    }
+
+
+def trim_history(history: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    return history[-MAX_HISTORY_MESSAGES:]
+
+
+# ---------------------------------------------------------------------------
+# Step timings: one line per request in the terminal, e.g.
+#   [timing] approve: total 9.84s | maps 0.61s | ollama 9.21s (load 0.02s,
+#   read prompt 1.10s / 1180 tok, write 8.07s / 290 tok @ 35.9 tok/s)
+# Set TIMING=0 to turn it off.
+# ---------------------------------------------------------------------------
+
+TIMING = os.getenv("TIMING", "1").lower() not in {"0", "false", "no", "off"}
+
+
+class StepTimer:
+    def __init__(self, label: str):
+        self.label = label
+        self.start = time.perf_counter()
+        self.steps: List[str] = []
+
+    @contextmanager
+    def step(self, name: str):
+        began = time.perf_counter()
+        try:
+            yield
+        finally:
+            self.add(name, time.perf_counter() - began)
+
+    def add(self, name: str, seconds: float, detail: str = "") -> None:
+        self.steps.append(f"{name} {seconds:.2f}s" + (f" ({detail})" if detail else ""))
+
+    def report(self) -> None:
+        if TIMING:
+            total = time.perf_counter() - self.start
+            print(f"[timing] {self.label}: total {total:.2f}s | " + " | ".join(self.steps), flush=True)
+
+
+def ollama_breakdown(info: Dict[str, Any]) -> str:
+    """Ollama's own split of a call (it reports nanoseconds): load, read, write."""
+    if not info or "eval_duration" not in info:
+        return ""
+    sec = lambda key: (info.get(key) or 0) / 1e9
+    written, write_s = info.get("eval_count") or 0, sec("eval_duration")
+    speed = f" @ {written / write_s:.1f} tok/s" if write_s else ""
+    return (f"load {sec('load_duration'):.2f}s, "
+            f"read prompt {sec('prompt_eval_duration'):.2f}s / {info.get('prompt_eval_count', 0)} tok, "
+            f"write {write_s:.2f}s / {written} tok{speed}")
+
+
+# ---------------------------------------------------------------------------
+# Input parsing
+# ---------------------------------------------------------------------------
+
+def parse_trip_request(message: str) -> Optional[Dict[str, Any]]:
+    """
+    Parse common natural-language requests such as:
+      "I am visiting Emirates Stadium, and I support Arsenal FC"
+      "Stadium: Wembley Stadium, London | Team: Arsenal | Radius: 5"
+
+    If parsing is uncertain, return None and ask the visitor to provide
+    the stadium and team explicitly.
+    """
+    text = message.strip()
+
+    # Explicit structured format is the most reliable.
+    structured = re.search(
+        r"stadium\s*:\s*(.*?)\s*(?:\||;)\s*team\s*:\s*(.*?)"
+        r"(?:\s*(?:\||;)\s*radius\s*:\s*(\d+))?\s*$",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if structured:
+        stadium = structured.group(1).strip()
+        team = structured.group(2).strip()
+        radius = int(structured.group(3) or DEFAULT_RADIUS_MILES)
+        if stadium and team and 1 <= radius <= MAX_RADIUS_MILES:
+            return {"stadium": stadium, "team": team, "radius": radius}
+
+    stadium_match = re.search(
+        r"(?:visiting|going to|at|near)\s+(.+?)"
+        r"(?=,\s*(?:and\s+)?i\s+(?:support|follow)|"
+        r"\s+and\s+i\s+(?:support|follow)|"
+        r"\s+i\s+(?:support|follow)|$)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    team_match = re.search(
+        r"(?:i\s+)?(?:support|follow|am\s+a\s+fan\s+of)\s+"
+        r"(.+?)(?:[.!?]|$)",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    if stadium_match and team_match:
+        stadium = stadium_match.group(1).strip(" ,.")
+        team = team_match.group(1).strip(" ,.")
+        # Avoid accidentally including conversational filler.
+        stadium = re.sub(r"^(?:the\s+)", "", stadium, flags=re.IGNORECASE)
+        if stadium and team:
+            return {
+                "stadium": stadium,
+                "team": team,
+                "radius": DEFAULT_RADIUS_MILES,
+            }
+
+    return None
+
+
+def looks_like_radius_change(message: str) -> Optional[int]:
+    match = re.search(r"\b(\d{1,2})\s*(?:miles?|mi)\b", message, re.IGNORECASE)
+    if match:
+        return int(match.group(1))
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Tool 1: DuckDuckGo research
+# ---------------------------------------------------------------------------
+
+def _clip(text: str, limit: int) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def duckduckgo_research(query: str) -> str:
+    """Search the public web for stadium/team context. Read-only."""
+    if DDGS is not None:
+        try:
+            with DDGS() as ddgs:
+                results = list(ddgs.text(query, max_results=MAX_RESEARCH_SNIPPETS))
+            if not results:
+                return "No web results were returned."
+            snippets = []
+            for item in results[:MAX_RESEARCH_SNIPPETS]:
+                title = item.get("title", "Untitled")
+                body = item.get("body", "")
+                snippets.append(_clip(f"- {title}: {body}", SNIPPET_CHARS))
+            return "\n".join(snippets)
+        except Exception as exc:
+            return f"DuckDuckGo search error: {exc}"
+
+    if DuckDuckGoSearchRun is not None:
+        try:
+            return _clip(DuckDuckGoSearchRun().run(query), SNIPPET_CHARS * MAX_RESEARCH_SNIPPETS)
+        except Exception as exc:
+            return f"DuckDuckGo search error: {exc}"
+
+    return (
+        "DuckDuckGo is unavailable. Install duckduckgo-search or "
+        "langchain-community to enable web research."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tool 2: Google Maps search
+# ---------------------------------------------------------------------------
+
+
+def google_maps_food_near_stadium(
+        stadium: str,
+        team: str,
+        radius_miles: int,
+) -> Tuple[str, List[Dict[str, Any]]]:
+    """
+    Read-only Google Places API (New) search.
+    Called only after the visitor approves the displayed arguments.
+    """
+
+    if not GOOGLE_MAPS_API_KEY:
+        return (
+            "Google Maps is not configured. Add GOOGLE_MAPS_API_KEY "
+            "to your .env file and restart the app.",
+            [],
+        )
+
+    if not gmaps:
+        return (
+            "Google Maps Geocoding could not be initialized. "
+            "Check your API key and Geocoding API settings.",
+            [],
+        )
+
+    try:
+        # Keep the existing Geocoding API call.
+        geocode_results = gmaps.geocode(stadium)
+
+        if not geocode_results:
+            return f"I couldn't locate '{stadium}'. Try including its city.", []
+
+        location = geocode_results[0]["geometry"]["location"]
+        formatted_address = geocode_results[0].get(
+            "formatted_address", stadium
+        )
+
+        radius_meters = int(radius_miles * 1609.34)
+
+        # Places API (New) Nearby Search.
+        url = "https://places.googleapis.com/v1/places:searchNearby"
+
+        request_body = {
+            "includedTypes": ["restaurant", "cafe", "bar"],
+            "maxResultCount": min(MAX_SEARCH_RESULTS, 20),
+            "rankPreference": "DISTANCE",
+            "locationRestriction": {
+                "circle": {
+                    "center": {
+                        "latitude": location["lat"],
+                        "longitude": location["lng"],
+                    },
+                    "radius": float(radius_meters),
+                }
+            },
+        }
+
+        headers = {
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
+            "X-Goog-FieldMask": (
+                "places.id,"
+                "places.displayName,"
+                "places.formattedAddress,"
+                "places.types,"
+                "places.googleMapsUri"
+            ),
+        }
+
+        request = Request(
+            url,
+            data=json.dumps(request_body).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+
+        with urlopen(request, timeout=20) as response:
+            data = json.loads(response.read().decode("utf-8"))
+
+        found = []
+
+        for place in data.get("places", []):
+            name = place.get("displayName", {}).get(
+                "text", "Unnamed place"
+            )
+            address = place.get(
+                "formattedAddress", "Address unavailable"
+            )
+            maps_url = place.get(
+                "googleMapsUri",
+                "https://www.google.com/maps/search/?api=1&query="
+                + quote_plus(name),
+                )
+
+            found.append({
+                "name": name,
+                "address": address,
+                "rating": None,
+                "types": place.get("types", []),
+                "place_id": place.get("id"),
+                "maps_url": maps_url,
+            })
+
+        if not found:
+            return (
+                f"I found {formatted_address}, but Google Places returned "
+                f"no restaurants, cafes, or bars within {radius_miles} miles.",
+                [],
+            )
+
+        lines = [f"Stadium location: {formatted_address}"]
+
+        for index, place in enumerate(found, start=1):
+            lines.append(
+                f"{index}. {place['name']} — {place['address']}\n"
+                f"   Map: {place['maps_url']}"
+            )
+
+        return "\n".join(lines), found
+
+    except HTTPError as exc:
+        details = exc.read().decode("utf-8", errors="replace")
+        return f"Google Places API request failed (HTTP {exc.code}): {details}", []
+
+    except (URLError, TimeoutError) as exc:
+        return f"Could not connect to Google Places: {exc}", []
+
+    except Exception as exc:
+        return f"Google Maps search failed: {exc}", []
+
+
+# ---------------------------------------------------------------------------
+# Ollama response generation
+# ---------------------------------------------------------------------------
+
+# Kept short on purpose: reading a long prompt is often the slowest part on a
+# laptop. Fixture facts and the matchday timeline are worked out in Python and
+# arrive in the research section, so the model only has to describe places.
+# Keep this text identical between calls: Ollama can reuse the unchanged start.
+SYSTEM_PROMPT = """You are Stadium Scout, a friendly soccer travel guide who writes matchday itineraries.
+
+Rules:
+1. Only name venues, addresses and facts that appear in the research or Maps results below. Never invent places, ratings, opening hours, prices, travel times or distances.
+2. If the research gives a matchday timeline, use exactly those times and that order. Never change or invent a kick-off time.
+3. If the kick-off is "time TBC", say so and do not guess a time.
+4. If there is no game that day, plan a non-matchday visit starting at the visitor's time.
+5. If the fixture check could not be completed, do not say whether there is a game; tell the visitor to confirm with the club.
+6. Keep every place within the visitor's radius. Do not call a venue a supporters' bar unless the research says so.
+7. If Maps results are empty, say so instead of making up recommendations.
+8. Never make bookings or purchases, and never ask for personal information.
+
+Format: a short title, one intro sentence, then a time-ordered list. For each stop give the time, the venue name and address (if given), and one short line on why it fits. Mark times as suggestions. Be concise."""
+
+
+def generate_reply(
+    user_message: str,
+    history: List[Dict[str, str]],
+    research: str = "",
+    maps_results: str = "",
+    timer: Optional[StepTimer] = None,
+) -> str:
+    recent = trim_history(history)
+    transcript = "\n".join(
+        f"{'Visitor' if item['role'] == 'user' else 'Agent'}: "
+        f"{_clip(item['content'], MAX_HISTORY_CHARS)}"
+        for item in recent
+    ) or "(none)"
+
+    prompt = f"""{SYSTEM_PROMPT}
+
+Conversation so far:
+{transcript}
+
+New visitor message:
+{user_message}
+
+DuckDuckGo research (may be empty):
+{research or "No web research was available for this turn."}
+
+Approved Google Maps results (may be empty):
+{maps_results or "No Google Maps search has been approved or completed."}
+
+Write a helpful response.
+"""
+    began = time.perf_counter()
+    try:
+        # generate() instead of invoke(): same call, but it also returns
+        # Ollama's timing details (generation_info).
+        generation = llm.generate([prompt]).generations[0][0]
+        if timer:
+            timer.add("ollama", time.perf_counter() - began,
+                      ollama_breakdown(generation.generation_info or {}))
+        return generation.text.strip()
+    except Exception as exc:
+        if timer:
+            timer.add("ollama (failed)", time.perf_counter() - began)
+        return (
+            "I couldn't reach Ollama just now. Please check that Ollama is "
+            f"running and that '{OLLAMA_MODEL}' is installed. Technical detail: {exc}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Gradio event handlers
+# ---------------------------------------------------------------------------
+
+WELCOME = (
+    "Welcome to  **Stadium Scout!** ⚽\n\n"
+    "Tell me which stadium you're visiting and which team you support.\n\n"
+    "Example: *I'm visiting Emirates Stadium on 2026-12-03 at 5pm, and I support Arsenal FC 🏆.*\n\n"
+    "Give a date and time and I'll check whether there's a game at the stadium that day, "
+    "then build your itinerary around the kick-off.\n\n"
+    "Want to catch a game? Ask for a team's fixtures, like *Schedule: Arsenal*, "
+    "and plan your trip around a real match.\n\n"
+    "I'll research the stadium and team, then show you the exact Google Maps "
+    "search before asking for your approval."
+)
+
+MAX_REMEMBERED_FIXTURES = 40
+
+
+def answer_schedule_request(
+    request: Dict[str, str],
+    chatbot: List[Dict[str, Any]],
+    session: Dict[str, Any],
+):
+    """Look up match fixtures (read-only) and reply with them."""
+    status = "Fixtures found."
+    result: Dict[str, Any] = {"ok": False, "fixtures": []}
+    if request.get("kind") == "error":
+        response, status = request["error"], "Please give the match date."
+    elif session["tool_calls"] >= MAX_TOOL_CALLS_PER_SESSION:
+        response = "This session has reached its tool-call limit. Start a new session to continue."
+        status = "Tool-call limit reached."
+    else:
+        session["tool_calls"] += 1
+        result = schedule.lookup(request)
+        response = schedule.format_schedule(result)
+        if not result.get("ok"):
+            status = "Fixture lookup needs attention."
+
+    if session.get("pending_search"):
+        # A new lookup replaces the Maps search that was waiting for approval.
+        session["pending_search"] = None
+        response += "\n\nThe Google Maps search that was waiting for approval was cancelled; nothing was searched."
+
+    fixtures = result.get("fixtures") or []
+    remembered = session.setdefault("fixtures", {})
+    for fixture in fixtures:
+        fixture.update(
+            when=schedule.when_text(fixture),
+            place=schedule.place_text(fixture),
+            competition=schedule.competition_text(fixture),
+            upcoming=schedule.is_upcoming(fixture),
+        )
+        remembered[fixture["id"]] = fixture
+    while len(remembered) > MAX_REMEMBERED_FIXTURES:
+        remembered.pop(next(iter(remembered)))
+
+    chatbot = append_message(chatbot, "assistant", response)
+    if fixtures:
+        # The interface draws these as match cards with a "Plan this trip" button.
+        chatbot[-1]["fixtures"] = fixtures
+        chatbot[-1]["fixtures_title"] = result.get("title", "Fixtures")
+    session["history"].append({"role": "assistant", "content": response})
+    return chatbot, session, "", status, gr.update(interactive=False), gr.update(interactive=False)
+
+
+def append_message(chatbot: List[Dict[str, str]], role: str, content: str):
+    chatbot = list(chatbot or [])
+    chatbot.append({"role": role, "content": content})
+    return chatbot
+
+
+def on_submit(
+    message: str,
+    chatbot: List[Dict[str, str]],
+    session: Optional[Dict[str, Any]],
+):
+    session = session or new_session()
+    session["last_activity"] = time.time()
+    chatbot = list(chatbot or [])
+
+    if not message or not message.strip():
+        return chatbot, session, "", "Enter a message to continue.", gr.update(interactive=False) ,gr.update(interactive=False)
+
+
+    if session["turns"] >= MAX_TURNS_PER_SESSION:
+        chatbot = append_message(
+            chatbot, "assistant",
+            f"This session has reached its limit of {MAX_TURNS_PER_SESSION} turns. "
+            "Start a new session to continue."
+        )
+        return chatbot, session, "", "Session turn limit reached.", gr.update(interactive=False),gr.update(interactive=False)
+
+    session["turns"] += 1
+    chatbot = append_message(chatbot, "user", message.strip())
+    session["history"].append({"role": "user", "content": message.strip()})
+
+    # Match schedules: "Schedule: Arsenal", "Event ID: 441613",
+    # "Match: Liverpool vs Swansea | Date: 2014-12-29".
+    plan_id = schedule.parse_plan_match(message)
+    schedule_request = None if plan_id else schedule.parse_schedule_request(message)
+    if schedule_request is not None:
+        return answer_schedule_request(schedule_request, chatbot, session)
+
+    planned_match = None
+    visit_date = visit_time = None
+    if plan_id:
+        # "Plan match <event ID>": plan a trip around that fixture's venue.
+        planned_match = (session.get("fixtures") or {}).get(plan_id)
+        if planned_match is None and session["tool_calls"] < MAX_TOOL_CALLS_PER_SESSION:
+            session["tool_calls"] += 1
+            found = schedule.lookup({"kind": "event", "event_id": plan_id})
+            if found.get("ok"):
+                planned_match = found["fixtures"][0]
+                planned_match["when"] = schedule.when_text(planned_match)
+        trip_text = schedule.trip_request(planned_match, DEFAULT_RADIUS_MILES) if planned_match else None
+        if not trip_text:
+            response = (
+                f"I couldn't find the venue for match {plan_id}. Ask for the team's "
+                "fixtures again, or tell me the stadium and the team you support."
+            )
+            chatbot = append_message(chatbot, "assistant", response)
+            session["history"].append({"role": "assistant", "content": response})
+            return chatbot, session, "", "Match venue not found.", gr.update(interactive=False), gr.update(interactive=False)
+        trip = parse_trip_request(trip_text)
+    else:
+        # "I'm visiting Emirates Stadium on 2026-12-03 at 7pm, and I support Arsenal":
+        # take the date and time out so the stadium name stays clean.
+        visit_date, visit_time, trip_message = game_check.parse_visit_when(message)
+        trip = parse_trip_request(trip_message)
+
+    if trip:
+        radius = trip["radius"]
+        if radius > MAX_RADIUS_MILES or radius < 1:
+            response = f"Please choose a search radius between 1 and {MAX_RADIUS_MILES} miles."
+            chatbot = append_message(chatbot, "assistant", response)
+            session["history"].append({"role": "assistant", "content": response})
+            return chatbot, session, "", "Radius outside allowed limit.", gr.update(interactive=False),gr.update(interactive=False)
+
+        if session["tool_calls"] >= MAX_TOOL_CALLS_PER_SESSION:
+            response = "This session has reached its tool-call limit. Start a new session to continue."
+            chatbot = append_message(chatbot, "assistant", response)
+            session["history"].append({"role": "assistant", "content": response})
+            return chatbot, session, "", "Tool-call limit reached.", gr.update(interactive=False),gr.update(interactive=False)
+
+        # Research is a read-only tool and is called by deterministic Python routing.
+        session["tool_calls"] += 1
+        research_query = (
+            f"{trip['stadium']} stadium visitor information and "
+            f"{trip['team']} supporters near the stadium"
+        )
+        timer = StepTimer("trip request")
+        with timer.step("duckduckgo"):
+            research = duckduckgo_research(research_query)
+        if planned_match:
+            research = schedule.fixture_context(planned_match) + "\n\n" + research
+
+        # Is there a game at this stadium on the visitor's date? (read-only)
+        game_summary = ""
+        found_game = None
+        if visit_date and session["tool_calls"] < MAX_TOOL_CALLS_PER_SESSION:
+            session["tool_calls"] += 1
+            with timer.step("game check"):
+                check = game_check.check_stadium_date(
+                    trip["stadium"], visit_date, visit_time, team=trip["team"],
+                )
+            game_summary = game_check.summary_markdown(check)
+            research = game_check.llm_context(check) + "\n\n" + research
+            if check.get("fixtures"):
+                found_game = check["fixtures"][0]
+
+        # Queue Maps action; do not execute until the visitor approves.
+        session["pending_search"] = {
+            "stadium": trip["stadium"],
+            "team": trip["team"],
+            "radius_miles": radius,
+            "research": research,
+        }
+        if planned_match:
+            session["pending_search"]["match"] = {
+                "event": planned_match.get("event", ""),
+                "when": planned_match.get("when") or schedule.when_text(planned_match),
+            }
+        elif found_game:
+            session["pending_search"]["match"] = {
+                "event": found_game["event"],
+                "when": game_check.kickoff_text(found_game),
+            }
+
+        # No language model here: this reply only reports the game check and
+        # asks for approval, so it is built in Python (saves one Ollama call per
+        # trip). The itinerary itself is written after the visitor approves.
+        response = (
+            f"Got it: **{trip['stadium']}**, supporting **{trip['team']}**, "
+            f"within **{radius} miles**.\n\n"
+            "Next I'll search Google Maps for food, drinks and things to do near the "
+            "stadium. Check the search details and press **Approve** to continue; "
+            "nothing is searched until you do. Then I'll write your itinerary."
+        )
+        if game_summary:
+            # Shown as-is so the game check never depends on the language model.
+            response = game_summary + "\n\n---\n\n" + response
+        elif planned_match:
+            when = planned_match.get("when") or schedule.when_text(planned_match)
+            response = f"**Match:** {planned_match.get('event', '')} · {when}\n\n" + response
+        else:
+            response += (
+                "\n\n*Tip: add a date and time (for example "
+                "\"on 2026-12-03 at 7pm\") and I'll check whether there's a game "
+                "at the stadium and plan around the kick-off.*"
+            )
+        chatbot = append_message(chatbot, "assistant", response)
+        session["history"].append({"role": "assistant", "content": response})
+        timer.report()
+
+        args = (
+            "**Pending Google Maps search**\n\n"
+            f"- Stadium: `{trip['stadium']}`\n"
+            f"- Team keyword: `{trip['team']}`\n"
+            f"- Radius: `{radius} miles`\n\n"
+            "Click **Approve Search** to run this read-only search. "
+            "Nothing is searched in Google Maps until you approve."
+        )
+        return chatbot, session, args, "Waiting for human approval.", gr.update(interactive=True) ,gr.update(interactive=True)
+
+    # If the visitor has an existing trip, support simple radius adjustment.
+    radius = looks_like_radius_change(message)
+    if radius is not None and session.get("pending_search"):
+        if not 1 <= radius <= MAX_RADIUS_MILES:
+            response = f"Please choose a radius from 1 to {MAX_RADIUS_MILES} miles."
+        else:
+            session["pending_search"]["radius_miles"] = radius
+            pending = session["pending_search"]
+            response = (
+                f"I've updated the proposed search radius to {radius} miles. "
+                "Please review the updated arguments and approve the search."
+            )
+            args = (
+                "**Updated pending Google Maps search**\n\n"
+                f"- Stadium: `{pending['stadium']}`\n"
+                f"- Team keyword: `{pending['team']}`\n"
+                f"- Radius: `{radius} miles`"
+            )
+            chatbot = append_message(chatbot, "assistant", response)
+            session["history"].append({"role": "assistant", "content": response})
+            return chatbot, session, args, "Waiting for human approval.", gr.update(interactive=True), gr.update(interactive=True)
+    else:
+        timer = StepTimer("chat reply")
+        response = generate_reply(message, session["history"][:-1], timer=timer)
+        timer.report()
+        if not trip:
+            response += (
+                "\n\nTo start a trip, tell me something like: "
+                "*I'm visiting Emirates Stadium, and I support Arsenal FC.*"
+            )
+
+    chatbot = append_message(chatbot, "assistant", response)
+    session["history"].append({"role": "assistant", "content": response})
+    return chatbot, session, "", "Ready.", gr.update(interactive=False),gr.update(interactive=False)
+
+
+def on_approve(
+    chatbot: List[Dict[str, str]],
+    session: Optional[Dict[str, Any]],
+):
+    session = session or new_session()
+    chatbot = list(chatbot or [])
+    pending = session.get("pending_search")
+
+    if not pending:
+        chatbot = append_message(chatbot, "assistant", "There is no pending Maps search to approve.")
+        return chatbot, session, "", "No pending search.", gr.update(interactive=False), gr.update(interactive=False)
+
+    if session["tool_calls"] >= MAX_TOOL_CALLS_PER_SESSION:
+        chatbot = append_message(chatbot, "assistant", "The session tool-call limit has been reached.")
+        session["pending_search"] = None
+        return chatbot, session, "", "Tool-call limit reached.", gr.update(interactive=False),gr.update(interactive=False)
+
+    # This is the human gate: only this expI licit button click reaches the Maps tool.
+    session["tool_calls"] += 1
+    timer = StepTimer("approve")
+    with timer.step("maps"):
+        results_text, places = google_maps_food_near_stadium(
+            stadium=pending["stadium"],
+            team=pending["team"],
+            radius_miles=pending["radius_miles"],
+        )
+    session["pending_search"] = None
+
+    if places:
+        answer = generate_reply(
+            "Create a practical soccer itinerary using the approved Google Maps results. "
+            "If the research has a confirmed fixture, build the day around its kick-off "
+            "using exactly the suggested times given. If it says there is no game, build "
+            "a non-matchday itinerary starting at the visitor's time.",
+            session["history"],
+            research=pending.get("research", ""),
+            maps_results=results_text,
+            timer=timer,
+        )
+
+        answer += "\n\n**Nearby places found by Google Maps:**\n"
+        for place in places:
+            rating = (
+                f" · {place['rating']}/5"
+                if place.get("rating") is not None else ""
+            )
+            answer += (
+                f"\n- **{place['name']}** — {place['address']}{rating}"
+                f"  [Open in Google Maps]({place['maps_url']})"
+            )
+
+        status_message = f"Search completed: {len(places)} places found."
+
+    else:
+        # Show the actual Maps response instead of hiding it behind Ollama.
+        answer = (
+            "**Google Maps did not return any places.**\n\n"
+            f"**Diagnostic information:**\n\n{results_text}\n\n"
+            "Please check your Google Maps API key, billing, enabled APIs, "
+            "and API usage limits."
+        )
+        status_message = "Search finished, but no places were found."
+    timer.report()
+
+    chatbot = append_message(chatbot, "assistant", answer)
+    session["history"].append({"role": "assistant", "content": answer})
+
+    return (
+        chatbot,
+        session,
+        "",
+        status_message,
+        gr.update(interactive=False),gr.update(interactive=False)
+    )
+
+
+def on_reject(
+    chatbot: List[Dict[str, str]],
+    session: Optional[Dict[str, Any]],
+):
+    session = session or new_session()
+    chatbot = list(chatbot or [])
+    session["pending_search"] = None
+    response = "No Google Maps search was run. You can give me different trip details whenever you're ready."
+    chatbot = append_message(chatbot, "assistant", response)
+    session["history"].append({"role": "assistant", "content": response})
+    return chatbot, session, "", "Search rejected; no Maps action taken.", gr.update(interactive=False), gr.update(interactive=False)
+
+
+def on_new_session():
+    return (
+        [{"role": "assistant", "content": WELCOME}],
+        new_session(),
+        "",
+        "New private session started.",
+        gr.update(interactive=False),gr.update(interactive=False)
+    )
+
+
+# ---------------------------------------------------------------------------
+# Gradio UI
+# ---------------------------------------------------------------------------
+# The look of the page (HTML shell, CSS, JavaScript, artwork) lives in the
+# scout_ui package. This section lays the page out and connects it to the
+# handlers above; the handlers themselves are unchanged.
+
+IMAGES_DIR = Path(__file__).resolve().parent / "Images"  # stadium photos for the banner
+
+WELCOME_CHAT = [{"role": "assistant", "content": WELCOME}]
+
+custom_theme = gr.themes.Soft(
+    primary_hue="green",
+    secondary_hue="emerald",
+    neutral_hue="slate",
+)  # fonts come from scout_ui/style.css
+
+# Gradio 5 takes the theme and CSS on gr.Blocks(); Gradio 6 takes them on launch().
+BLOCKS_OPTIONS, LAUNCH_OPTIONS = ui.page_options(theme=custom_theme)
+
+
+def agent_status() -> Tuple[str, str]:
+    """Is Ollama reachable, and is the configured model installed?"""
+    try:
+        with urlopen(f"{OLLAMA_BASE_URL.rstrip('/')}/api/tags", timeout=2) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except Exception:
+        return "offline", f"Cannot reach Ollama at {OLLAMA_BASE_URL}."
+
+    installed = set()
+    for model in payload.get("models", []):
+        installed.update({model.get("name", ""), model.get("model", "")})
+    wanted = OLLAMA_MODEL if ":" in OLLAMA_MODEL else f"{OLLAMA_MODEL}:latest"
+    if wanted in installed:
+        return "online", f"Ollama is running with {OLLAMA_MODEL}."
+    return (
+        "warning",
+        f"Ollama is running, but '{OLLAMA_MODEL}' is not installed. "
+        f"Run: ollama pull {OLLAMA_MODEL}",
+    )
+
+
+def session_exhausted(session: Dict[str, Any]) -> bool:
+    return (
+        session.get("turns", 0) >= MAX_TURNS_PER_SESSION
+        or session.get("tool_calls", 0) >= MAX_TOOL_CALLS_PER_SESSION
+    )
+
+
+def chat_html(chatbot, session, status: str = "", **options) -> str:
+    """Draw the conversation. A pending Maps search shows as an approval card."""
+    session = session or {}
+    return ui.render_chat(
+        chatbot,
+        pending=session.get("pending_search"),
+        exhausted=session_exhausted(session),
+        status=status,
+        **options,
+    )
+
+
+def run_handler(handler, chatbot, session, *args):
+    """Call one of the handlers above and keep (chatbot, session, status)."""
+    try:
+        chatbot, session, _args, status, *_buttons = handler(*args, chatbot, session)
+    except Exception as exc:  # keep the chat usable if something unexpected fails
+        print(f"[UI warning] {handler.__name__} failed: {exc!r}")
+        chatbot = append_message(
+            chatbot, "assistant",
+            "Sorry, something went wrong on my side. Please try again."
+        )
+        status = "Something went wrong."
+    return chatbot, session, status
+
+
+def ui_send(message, chatbot, session):
+    """Send button, Enter key or Plan form: echo the message at once, then answer."""
+    session = session or new_session()
+    text = (message or "").strip()
+    if not text or session.get("busy"):
+        yield chatbot, session, gr.update(), gr.update(), gr.update()
+        return
+
+    session["busy"] = True  # one agent action at a time per visitor
+    try:
+        preview = append_message(chatbot, "user", text)
+        yield (
+            chatbot, session, chat_html(preview, session, typing=True),
+            "", gr.update(interactive=False),
+        )
+        before = session.get("pending_search")
+        proposer = ui.last_assistant_index(chatbot)
+        chatbot, session, status = run_handler(on_submit, chatbot, session, text)
+        after = session.get("pending_search")
+        if before and after is not before:
+            # The waiting Maps search was replaced or cancelled: say so on its card.
+            chatbot = ui.stamp_proposal(
+                chatbot, before, "replaced" if after else "cancelled", index=proposer,
+            )
+    finally:
+        session["busy"] = False
+    yield (
+        chatbot, session, chat_html(chatbot, session, status),
+        gr.update(), gr.update(interactive=True),
+    )
+
+
+def ui_approve(chatbot, session):
+    """Approve button. This is the human gate: only this reaches the Maps tool."""
+    session = session or new_session()
+    if session.get("busy"):
+        yield chatbot, session, gr.update(), gr.update()
+        return
+
+    session["busy"] = True
+    try:
+        yield (
+            chatbot, session,
+            chat_html(chatbot, session, typing=True, decision="approving", fresh=0),
+            gr.update(interactive=False),
+        )
+        # Keep a record of what was approved on the message that proposed it.
+        chatbot = ui.stamp_proposal(chatbot, session.get("pending_search"), "approved")
+        chatbot, session, status = run_handler(on_approve, chatbot, session)
+    finally:
+        session["busy"] = False
+    yield chatbot, session, chat_html(chatbot, session, status), gr.update(interactive=True)
+
+
+def ui_reject(chatbot, session):
+    """Reject button: discard the proposed search without running anything."""
+    session = session or new_session()
+    if session.get("busy"):
+        return chatbot, session, gr.update()
+    chatbot = ui.stamp_proposal(chatbot, session.get("pending_search"), "rejected")
+    chatbot, session, status = run_handler(on_reject, chatbot, session)
+    return chatbot, session, chat_html(chatbot, session, status)
+
+
+def ui_new_session(chatbot, session):
+    if (session or {}).get("busy"):
+        return chatbot, session, gr.update()
+    chatbot, session, _args, status, *_buttons = on_new_session()
+    return chatbot, session, chat_html(chatbot, session, status)
+
+
+def ui_page_load():
+    """On each visit: pick a random stadium photo and check the agent is reachable."""
+    return ui.random_banner_html(IMAGES_DIR), ui.render_online(*agent_status())
+
+
+with gr.Blocks(title="Stadium Scout", **BLOCKS_OPTIONS) as demo:
+    session_state = gr.State(new_session())
+    chat_state = gr.State(WELCOME_CHAT)
+
+    with gr.Row(elem_id="ss-app"):
+        # Left: artwork, menu (Discover / Plan / Explore / About) and promo card.
+        ui.html(ui.SIDEBAR_HTML, elem_id="ss-sidebar")
+
+        with gr.Column(elem_id="ss-main"):
+            ui.html(ui.HEADER_HTML, elem_id="ss-header")
+            online_view = ui.html(ui.render_online("checking"), elem_id="ss-online")
+            banner_view = ui.html(ui.BANNER_PLACEHOLDER_HTML, elem_id="ss-banner")
+
+            with gr.Column(elem_id="ss-panel"):
+                chat_view = ui.html(chat_html(WELCOME_CHAT, None), elem_id="ss-chat")
+                # Plan / Explore / About panels (shown instead of the chat).
+                ui.html(
+                    ui.views_html(
+                        max_turns=MAX_TURNS_PER_SESSION,
+                        max_tool_calls=MAX_TOOL_CALLS_PER_SESSION,
+                        max_radius=MAX_RADIUS_MILES,
+                        default_radius=DEFAULT_RADIUS_MILES,
+                    ),
+                    elem_id="ss-views",
+                )
+                with gr.Row(elem_id="ss-composer"):
+                    message_box = gr.Textbox(
+                        placeholder="Type your message...",
+                        label="Your message",
+                        show_label=False,
+                        container=False,
+                        lines=1,
+                        max_lines=4,
+                        autofocus=True,
+                        elem_id="ss-message",
+                    )
+                    send_button = gr.Button("Send", variant="primary", elem_id="ss-send")
+
+            ui.html(ui.FOOTER_HTML, elem_id="ss-footer")
+
+    # Hidden Gradio controls. The Approve / Reject buttons drawn inside the chat
+    # bubble (and the Plan form) press these, so every action still runs through
+    # the Python handlers above. The row is hidden by scout_ui/style.css.
+    with gr.Row(elem_id="ss-bridge"):
+        approve_button = gr.Button("Approve Search", elem_id="ss-approve")
+        reject_button = gr.Button("Reject Search", elem_id="ss-reject")
+        new_session_button = gr.Button("New Session", elem_id="ss-new-session")
+        plan_button = gr.Button("Prepare search", elem_id="ss-plan-submit")
+        plan_box = gr.Textbox(label="Plan request", elem_id="ss-plan-message")
+
+    quiet = {"show_progress": "hidden"}  # the chat shows its own "working" dots
+    chat_outputs = [chat_state, session_state, chat_view]
+
+    gr.on(
+        triggers=[message_box.submit, send_button.click],
+        fn=ui_send,
+        inputs=[message_box, chat_state, session_state],
+        outputs=chat_outputs + [message_box, send_button],
+        **quiet,
+    )
+
+    # The Plan form builds "Stadium: ... | Team: ... | Radius: ..." in the
+    # browser; the js hook passes it in as the message, and it is then handled
+    # like any other chat message.
+    plan_button.click(
+        ui_send,
+        inputs=[plan_box, chat_state, session_state],
+        outputs=chat_outputs + [plan_box, send_button],
+        js=ui.PLAN_MESSAGE_JS,
+        **quiet,
+    )
+
+    approve_button.click(
+        ui_approve,
+        inputs=[chat_state, session_state],
+        outputs=chat_outputs + [send_button],
+        **quiet,
+    )
+
+    reject_button.click(
+        ui_reject,
+        inputs=[chat_state, session_state],
+        outputs=chat_outputs,
+        **quiet,
+    )
+
+    new_session_button.click(
+        ui_new_session,
+        inputs=[chat_state, session_state],
+        outputs=chat_outputs,
+        **quiet,
+    )
+
+    demo.load(fn=None, inputs=None, outputs=None, js=ui.BOOT_JS)
+    demo.load(ui_page_load, inputs=None, outputs=[banner_view, online_view], **quiet)
+
+
+if __name__ == "__main__":
+    share_enabled = os.getenv("SHARE", "0").lower() in {"1", "true", "yes"}
+    demo.queue(default_concurrency_limit=4, max_size=20).launch(
+        share=share_enabled,
+        show_error=True,
+        **LAUNCH_OPTIONS,
+    )

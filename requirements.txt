@@ -1,0 +1,11 @@
+# Stadium Scout dependencies
+#
+#   python3 -m venv .venv
+#   .venv/bin/pip install -r requirements.txt
+#   .venv/bin/python milestone2_rewritten.py
+
+gradio>=5.0,<7      # web UI (the interface is tested on Gradio 5.50 and 6.30)
+python-dotenv       # reads GOOGLE_MAPS_API_KEY / OLLAMA_* from .env
+langchain-ollama    # talks to the local Ollama model
+googlemaps          # Google Maps geocoding
+ddgs                # DuckDuckGo research

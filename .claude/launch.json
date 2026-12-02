@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "stadium-scout",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": ["milestone2_rewritten.py"],
+      "port": 7860,
+      "autoPort": false
+    }
+  ]
+}
