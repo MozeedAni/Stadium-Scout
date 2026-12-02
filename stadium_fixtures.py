@@ -1,20 +1,22 @@
-"""Is there a game at this stadium on the visitor's date? (API-Football)
+"""Is there a game at this stadium on the visitor's date? (TheSportsDB, then API-Football)
 
-Uses the API-Football v3 key in apifootball.env (API_FOOTBALL_API_KEY),
-read-only. Given a stadium, a date and (optionally) the visitor's time, it:
+Read-only. Given a stadium, a date, the visitor's team and (optionally) their
+time, it checks in this order:
 
-1. finds the stadium in API-Football's venue list,
-2. reads every fixture on that date (one request, cached),
-3. keeps the ones played at that stadium,
-4. builds a matchday timeline around the kick-off, or reports that there is
-   no game so the itinerary can be built around the visitor's own time.
+1. TheSportsDB (match_schedule.py): the visitor's team's upcoming fixtures,
+   kept if one is at that stadium on that date. If a game is found, no other
+   source is asked.
+2. API-Football (key API_FOOTBALL_API_KEY in apifootball.env), only when
+   TheSportsDB found nothing: it finds the stadium in API-Football's venue list
+   and reads every fixture on that date (one request, cached), keeping the
+   ones at that stadium.
+3. For dates outside API-Football's free window (or if it fails): the teams
+   that play at the stadium (API-Football's /teams?venue=, no date limit),
+   checked on TheSportsDB. TheSportsDB's eventsday.php is only a last resort:
+   on the free key it returns just 3 games for the whole world.
 
-API-Football's free plan only reads fixtures for a few days around today. For
-dates further out it falls back to TheSportsDB (match_schedule.py): it finds
-the teams that play at the stadium (API-Football's /teams?venue=, which has no
-date limit), reads their upcoming fixtures, and keeps the games at that
-stadium on that date. TheSportsDB's eventsday.php is only a last resort: on
-the free key it returns just 3 games for the whole world.
+It then builds a matchday timeline around the kick-off, or reports that there
+is no game so the itinerary can be built around the visitor's own time.
 
 Every game is labelled honestly: "kick-off confirmed" when the source gives a
 time, "game listed, time TBC" when it doesn't. The kick-off timeline is only
@@ -428,7 +430,8 @@ def _local_date(fixture: Dict[str, Any], fallback: str) -> str:
 
 
 def check_with_sportsdb(stadium: str, visit_date: str, venue: Optional[Dict[str, Any]],
-                        tz_name: Optional[str], team: Optional[str]) -> Dict[str, Any]:
+                        tz_name: Optional[str], team: Optional[str],
+                        day_fallback: bool = True) -> Dict[str, Any]:
     """Look for a game at the stadium on the date in the home teams' TheSportsDB fixtures.
 
     Returns {"checked", "fixtures", "error", "note"}. "checked" is True only when
@@ -456,7 +459,8 @@ def check_with_sportsdb(stadium: str, visit_date: str, venue: Optional[Dict[str,
             if raw.get("date") and abs((datetime.strptime(raw["date"], "%Y-%m-%d")
                                         - datetime.strptime(visit_date, "%Y-%m-%d")).days) > 1:
                 continue
-            game = _from_sportsdb(raw, tz_name)
+            # No API-Football venue yet (first pass): take the time zone from the fixture.
+            game = _from_sportsdb(raw, tz_name or local_timezone(raw.get("country") or ""))
             if _local_date(game, raw.get("date") or "") != visit_date:
                 continue
             at_venue = _same_venue({"name": game["venue"], "city": game["city"]}, venue, stadium)
@@ -466,6 +470,8 @@ def check_with_sportsdb(stadium: str, visit_date: str, venue: Optional[Dict[str,
             if at_venue:
                 found.setdefault(game["id"] or game["event"], game)
 
+    if not read_teams and not day_fallback:
+        return {"checked": False, "fixtures": [], "error": ""}
     if not read_teams:
         # No club to follow: eventsday.php (3 games worldwide on the free key)
         # can show a game but can never prove there isn't one.
@@ -501,8 +507,9 @@ def check_stadium_date(stadium: str, visit_date: str, visit_time: Optional[str] 
                        team: Optional[str] = None) -> Dict[str, Any]:
     """Is there a game at `stadium` on `visit_date`? Never raises.
 
-    `team` (the club the visitor supports) is an extra club to follow on
-    TheSportsDB if the stadium's own clubs can't be found.
+    Order: 1. TheSportsDB, using `team` (the club the visitor supports);
+    2. only if no game is found there, API-Football (the venue, and that day's
+    fixtures inside its free window), then TheSportsDB for the venue's own clubs.
 
     Returns {"checked": bool, "fixtures": [...], "venue": {...} or None,
              "timezone": str, "source": "API-Football" | "TheSportsDB" | None,
@@ -520,6 +527,17 @@ def check_stadium_date(stadium: str, visit_date: str, visit_time: Optional[str] 
         return result
 
     try:
+        # 1. TheSportsDB first: the visitor's team's fixtures, matched on the
+        #    stadium name. A game found here is used without calling API-Football.
+        if team:
+            first = check_with_sportsdb(stadium, visit_date, None, None, team, day_fallback=False)
+            if first["fixtures"]:
+                tz_name = first["fixtures"][0].get("timezone") or "UTC"
+                result.update(checked=True, source="TheSportsDB", timezone=tz_name,
+                              fixtures=first["fixtures"])
+                return result
+
+        # 2. Not found on TheSportsDB: ask API-Football which venue this is.
         try:
             venue = find_venue(stadium)
         except FixtureError:
@@ -527,7 +545,7 @@ def check_stadium_date(stadium: str, visit_date: str, visit_time: Optional[str] 
         tz_name = local_timezone(venue.get("country", "")) if venue else None
         result.update(venue=venue, timezone=tz_name or "UTC")
 
-        # 1. API-Football, when the date is inside the free plan's window.
+        # 2a. API-Football's fixtures for that day, inside the free plan's window.
         api_problem = ""
         if not outside_free_window(visit_date):
             try:
@@ -544,7 +562,8 @@ def check_stadium_date(stadium: str, visit_date: str, visit_time: Optional[str] 
                 if not exc.outside_window:
                     api_problem = str(exc)  # e.g. rate limit: TheSportsDB may still help
 
-        # 2. TheSportsDB, for dates further out (or if API-Football failed).
+        # 2b. Dates further out (or API-Football failed): the venue's own clubs,
+        #     as API-Football lists them, checked on TheSportsDB.
         fallback = check_with_sportsdb(stadium, visit_date, venue, tz_name, team)
         result.update(source="TheSportsDB", checked=fallback["checked"],
                       fixtures=fallback["fixtures"], note=fallback.get("note", ""))

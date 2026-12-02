@@ -246,8 +246,25 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+# DuckDuckGo is for visitor context only. Fixtures come from TheSportsDB and
+# API-Football, so any sentence that talks about games, dates or kick-offs is
+# dropped before the model sees it.
+_FIXTURE_TALK = re.compile(
+    r"\b(?:fixtures?|kick(?:s|ed|ing)?[- ]?offs?|vs|versus|next (?:game|match)|upcoming (?:games?|matches)"
+    r"|schedules?|tickets? (?:on sale|for)|line-?ups?|preview|result|score[sd]?)\b"
+    r"|\sv\.?\s|\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s*(?:am|pm)\b|\b\d{1,2}\s*-\s*\d{1,2}\b",
+    re.IGNORECASE,
+)
+
+
+def _without_fixture_talk(text: str) -> str:
+    # Split into sentences, but not after "v." or "vs." (Brentford v. Arsenal).
+    sentences = re.split(r"(?<!\sv\.)(?<!\svs\.)(?<!\sVs\.)(?<!\sV\.)(?<=[.!?])\s+", text or "")
+    return " ".join(s for s in sentences if not _FIXTURE_TALK.search(s)).strip()
+
+
 def duckduckgo_research(query: str) -> str:
-    """Search the public web for stadium/team context. Read-only."""
+    """Search the public web for stadium/team context (never fixtures). Read-only."""
     if DDGS is not None:
         try:
             with DDGS() as ddgs:
@@ -257,15 +274,17 @@ def duckduckgo_research(query: str) -> str:
             snippets = []
             for item in results[:MAX_RESEARCH_SNIPPETS]:
                 title = item.get("title", "Untitled")
-                body = item.get("body", "")
-                snippets.append(_clip(f"- {title}: {body}", SNIPPET_CHARS))
-            return "\n".join(snippets)
+                body = _without_fixture_talk(item.get("body", ""))
+                if body and not _FIXTURE_TALK.search(title):
+                    snippets.append(_clip(f"- {title}: {body}", SNIPPET_CHARS))
+            return "\n".join(snippets) or "No usable web results (only fixture talk was found)."
         except Exception as exc:
             return f"DuckDuckGo search error: {exc}"
 
     if DuckDuckGoSearchRun is not None:
         try:
-            return _clip(DuckDuckGoSearchRun().run(query), SNIPPET_CHARS * MAX_RESEARCH_SNIPPETS)
+            text = _without_fixture_talk(DuckDuckGoSearchRun().run(query))
+            return _clip(text, SNIPPET_CHARS * MAX_RESEARCH_SNIPPETS) or "No usable web results."
         except Exception as exc:
             return f"DuckDuckGo search error: {exc}"
 
@@ -455,7 +474,7 @@ Conversation so far:
 New visitor message:
 {user_message}
 
-DuckDuckGo research (may be empty):
+Research: fixture check and web background (may be empty):
 {research or "No web research was available for this turn."}
 
 Approved Google Maps results (may be empty):
@@ -629,12 +648,16 @@ def on_submit(
         # Research is a read-only tool and is called by deterministic Python routing.
         session["tool_calls"] += 1
         research_query = (
-            f"{trip['stadium']} stadium visitor information and "
-            f"{trip['team']} supporters near the stadium"
+            f"{trip['stadium']} stadium visitor guide getting there and "
+            f"{trip['team']} supporters pubs near the stadium"
         )
         timer = StepTimer("trip request")
         with timer.step("duckduckgo"):
-            research = duckduckgo_research(research_query)
+            research = (
+                "Web background from DuckDuckGo (not a fixture source: never take "
+                "games, dates or kick-off times from it):\n"
+                + duckduckgo_research(research_query)
+            )
         if planned_match:
             research = schedule.fixture_context(planned_match) + "\n\n" + research
 
