@@ -188,9 +188,22 @@ _MONTHS = {m: i for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
 _MONTH_RE = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 
+def _numeric_date(m: "re.Match[str]") -> Tuple[int, int, int]:
+    """12-02-26, 12/2/2026, 25.12.26: month first (US style) unless the first
+    number can only be a day (over 12), as in 25/12/26."""
+    first, second, year = int(m[1]), int(m[2]), int(m[3])
+    if year < 100:
+        year += 2000
+    if first > 12:
+        return year, second, first
+    return year, first, second
+
+
 _DATE_PATTERNS = [
-    # 2026-12-03
-    (re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b"), lambda m: (int(m[1]), int(m[2]), int(m[3]))),
+    # 2026-12-03, 2026/12/03
+    (re.compile(r"\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b"), lambda m: (int(m[1]), int(m[2]), int(m[3]))),
+    # 12-02-26, 12/2/2026 (month first; day first if the first number is over 12)
+    (re.compile(r"\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})\b"), _numeric_date),
     # 3 December 2026, 3rd Dec
     (re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH_RE}\.?(?:,?\s+(\d{{4}}))?\b", re.I),
      lambda m: (int(m[3]) if m[3] else None, _MONTHS[m[2][:3].lower()], int(m[1]))),

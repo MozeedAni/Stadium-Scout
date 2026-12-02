@@ -34,6 +34,7 @@ Safety:
 - Per-session limits are enforced in Python.
 """
 
+import datetime
 import json
 import os
 import re
@@ -487,7 +488,7 @@ Write a helpful response.
 WELCOME = (
     "Welcome to  **Stadium Scout!** ⚽\n\n"
     "Tell me which stadium you're visiting and which team you support.\n\n"
-    "Example: *I'm visiting Emirates Stadium on 2026-12-03 at 5pm, and I support Arsenal FC 🏆.*\n\n"
+    "Example: *I'm visiting Gtech Community Stadium on 2026-12-02 at 7:00 am, and I support Arsenal FC 🏆.*\n\n"
     "Give a date and time and I'll check whether there's a game at the stadium that day, "
     "then build your itinerary around the kick-off.\n\n"
     "Want to catch a game? Ask for a team's fixtures, like *Schedule: Arsenal*, "
@@ -650,6 +651,14 @@ def on_submit(
             research = game_check.llm_context(check) + "\n\n" + research
             if check.get("fixtures"):
                 found_game = check["fixtures"][0]
+        elif not planned_match:
+            # Without this the model may read a date out of the chat and claim
+            # there is (or isn't) a game, although nothing was checked.
+            research = (
+                "Fixture check: NOT RUN. No visit date was checked, so do not say "
+                "whether there is a game, and do not state a date for the visit.\n\n"
+                + research
+            )
 
         # Queue Maps action; do not execute until the visitor approves.
         session["pending_search"] = {
@@ -672,8 +681,15 @@ def on_submit(
         # No language model here: this reply only reports the game check and
         # asks for approval, so it is built in Python (saves one Ollama call per
         # trip). The itinerary itself is written after the visitor approves.
+        # Repeat the date as understood, so a misread date is caught before Approve.
+        when_text = ""
+        if visit_date:
+            day = datetime.date.fromisoformat(visit_date)
+            when_text = f" on **{day.strftime('%A')} {day.day} {day.strftime('%B %Y')}**"
+            if visit_time:
+                when_text += f" at **{visit_time}**"
         response = (
-            f"Got it: **{trip['stadium']}**, supporting **{trip['team']}**, "
+            f"Got it: **{trip['stadium']}**{when_text}, supporting **{trip['team']}**, "
             f"within **{radius} miles**.\n\n"
             "Next I'll search Google Maps for food, drinks and things to do near the "
             "stadium. Check the search details and press **Approve** to continue; "
