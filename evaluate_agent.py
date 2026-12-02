@@ -16,6 +16,7 @@ import csv
 import io
 import json
 import os
+import re
 import traceback
 from contextlib import contextmanager, redirect_stdout
 from datetime import datetime
@@ -78,6 +79,7 @@ agent.generate_reply = mock_reply
 # No real crest lookups (TheSportsDB / API-Football) or geocoding (Google) in tests.
 real_team_badge = stadium_fixtures.team_badge
 stadium_fixtures.team_badge = lambda name: ""
+stadium_fixtures.team_colours = lambda name: []
 stadium_fixtures.geocoder = None
 
 
@@ -1141,6 +1143,56 @@ def test_46():
     return passed, {"links": links, "row": second[:160]}
 
 
+# TEST 47: The app takes on the supported team's colours, readable on the dark page
+def test_47():
+    from scout_ui import theme
+    from scout_ui.clubs import CLUBS
+
+    def page_theme(message):
+        chatbot, session = fresh_submit(message)
+        page = agent.chat_html(chatbot, session)
+        found = re.search(r'data-ss-theme="([^"]*)"', page)
+        return (found.group(1) if found else ""), session
+
+    spurs, session = page_theme("I'm visiting Gtech Community Stadium, and I support Spurs.")
+    unknown, _ = page_theme("I'm visiting Gtech Community Stadium, and I support Brentford Ladies XI.")
+    sneaky, _ = page_theme("I'm visiting Gtech Community Stadium, and I support #ff0000.")
+    cleared = 'data-ss-theme' in agent.chat_html([], agent.new_session())
+    readable = all(
+        theme.contrast(t.split()[0], theme.PAGE) >= 4.5 and theme.contrast(t.split()[3], "#ffffff") >= 3.5
+        for t in (theme.team_theme(club[1]) for club in CLUBS))
+    passed = (
+            len(spurs.split()) == 4 and spurs == session["team_theme"]
+            and unknown == "" and sneaky == "" and not cleared and readable
+    )
+    return passed, {"spurs": spurs, "unknown": unknown, "readable": readable}
+
+
+# TEST 48: Teams outside clubs.py use TheSportsDB's colours (checked), else green
+def test_48():
+    asked = []
+
+    def fake_colours(name):
+        asked.append(name)
+        return {"Boca Juniors": ["103F79", "F3B229", ""],
+                "Bad Data FC": ["red", "javascript:alert(1)", "#12345"]}.get(name, [])
+
+    def theme_for(team):
+        with patched(stadium_fixtures, team_colours=fake_colours):
+            chatbot, session = fresh_submit(f"I'm visiting Gtech Community Stadium, and I support {team}.")
+        return session["team_theme"]
+
+    boca, bad, none = theme_for("Boca Juniors"), theme_for("Bad Data FC"), theme_for("Nowhere Town")
+    asked_before = len(asked)
+    arsenal = theme_for("Arsenal")
+    passed = (
+            len(boca.split()) == 4 and boca.split()[3] == "#103f79"   # deep shade from Boca's blue
+            and bad == "" and none == ""
+            and arsenal and len(asked) == asked_before                # clubs.py team: no TheSportsDB colours
+    )
+    return passed, {"boca": boca, "bad": bad, "asked": asked}
+
+
 # ---------------------------------------------------------
 # Test dataset
 # ---------------------------------------------------------
@@ -1192,6 +1244,8 @@ TESTS = [
     (44, "Guardrails cover table itineraries", "Adversarial", test_44),
     (45, "Tables in chat and PDF", "Normal", test_45),
     (46, "Directions links between stops", "Normal", test_46),
+    (47, "Team colour theme", "Normal", test_47),
+    (48, "TheSportsDB colours for other teams", "Edge case", test_48),
 ]
 
 

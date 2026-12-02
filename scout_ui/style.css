@@ -63,6 +63,13 @@ body {
      "currentColor" turns that back into ordinary colour inheritance. */
   --body-text-color: currentColor;
 
+  /* Accent colours (buttons, links, sliders, borders). Green by default; the
+     page swaps in the supported team's colours (scout_ui/theme.py, app.js). */
+  --ss-accent: #22c55e;
+  --ss-accent-light: #6ee7a8;
+  --ss-accent-pale: #b4f5d2;
+  --ss-accent-deep: #19a556;
+
   position: fixed !important;
   inset: 0;
   z-index: 1;
@@ -285,7 +292,7 @@ body {
 }
 
 #ss-app .ss-nav__item:hover {
-  background-color: rgba(34, 197, 94, .09);
+  background-color: color-mix(in srgb, var(--ss-accent) 9%, transparent);
 }
 
 #ss-app .ss-nav__item.is-active {
@@ -297,7 +304,7 @@ body {
 }
 
 #ss-app .ss-nav__item:focus-visible {
-  outline: 2px solid #86efac;
+  outline: 2px solid var(--ss-accent-light);
   outline-offset: 2px;
 }
 
@@ -337,8 +344,8 @@ body {
     linear-gradient(180deg, #002814 0%, #033a20 34%, #0a6a3a 60%, #0d7d43 72%, #064428 86%, #021a0f 100%) padding-box,
     linear-gradient(180deg, #2c8f5a 0%, #2f9a62 50%, #6ad79d 100%) border-box;
   box-shadow:
-    0 0 16u -2u rgba(52, 211, 153, .4),
-    0 10u 22u -12u rgba(52, 211, 153, .55);
+    0 0 16u -2u color-mix(in srgb, var(--ss-accent) 40%, transparent),
+    0 10u 22u -12u color-mix(in srgb, var(--ss-accent) 55%, transparent);
 }
 
 .ss-promo__scene {
@@ -365,7 +372,7 @@ body {
   height: 39u;
   color: #2fd575;
   transform: rotate(45deg);
-  filter: drop-shadow(0 0 6u rgba(47, 213, 117, .45));
+  filter: drop-shadow(0 0 6u color-mix(in srgb, var(--ss-accent) 45%, transparent));
 }
 
 #ss-app .ss-promo__text {
@@ -435,7 +442,7 @@ body {
   border-radius: 50%;
   background: #020d08 var(--ss-ball) center / 98% no-repeat;
   box-shadow:
-    0 0 14u rgba(69, 217, 139, .5),
+    0 0 14u color-mix(in srgb, var(--ss-accent) 50%, transparent),
     inset 0 0 6u rgba(0, 0, 0, .8);
 }
 
@@ -595,8 +602,8 @@ body {
     linear-gradient(180deg, #05180f 0%, #05180f 62%, #03150d 100%) padding-box,
     linear-gradient(180deg, #0b2a1c 0%, #1a4a33 46%, #2f8a5c 80%, #5bd597 100%) border-box !important;
   box-shadow:
-    0 16u 34u -20u rgba(52, 211, 153, .6),
-    0 0 22u -6u rgba(34, 197, 94, .24) !important;
+    0 16u 34u -20u color-mix(in srgb, var(--ss-accent) 60%, transparent),
+    0 0 22u -6u color-mix(in srgb, var(--ss-accent) 24%, transparent) !important;
 }
 
 #ss-app #ss-chat {
@@ -806,14 +813,14 @@ body {
 }
 
 #ss-app .ss-md a {
-  color: #6ee7a8 !important;
+  color: var(--ss-accent-light) !important;
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3u;
 }
 
 #ss-app .ss-md a:hover {
-  color: #b4f5d2 !important;
+  color: var(--ss-accent-pale) !important;
 }
 
 #ss-app .ss-md h4 {
@@ -830,7 +837,7 @@ body {
 
 #ss-app .ss-md code {
   padding: 1u 6u;
-  border: 1px solid rgba(110, 231, 168, .18);
+  border: 1px solid color-mix(in srgb, var(--ss-accent-light) 18%, transparent);
   border-radius: 6u;
   background: rgba(0, 0, 0, .3);
   color: #d6f5e4;
@@ -841,7 +848,7 @@ body {
   margin: 0 0 15u !important;
   padding: 12u 14u;
   overflow-x: auto;
-  border: 1px solid rgba(110, 231, 168, .14);
+  border: 1px solid color-mix(in srgb, var(--ss-accent-light) 14%, transparent);
   border-radius: 10u;
   background: rgba(0, 0, 0, .32);
   white-space: pre;
@@ -857,7 +864,7 @@ body {
 #ss-app .ss-md .ss-table {
   margin: 0 0 15u !important;
   overflow-x: auto;
-  border: 1px solid rgba(110, 231, 168, .18);
+  border: 1px solid color-mix(in srgb, var(--ss-accent-light) 18%, transparent);
   border-radius: 10u;
 }
 
@@ -877,7 +884,7 @@ body {
 }
 
 #ss-app .ss-md th {
-  background: rgba(110, 231, 168, .1);
+  background: color-mix(in srgb, var(--ss-accent-light) 10%, transparent);
   color: #fff;
   font-weight: 700;
   white-space: nowrap;
@@ -956,8 +963,8 @@ body {
 }
 
 #ss-app .ss-proposal__verdict--approved {
-  border-color: rgba(74, 222, 128, .42);
-  background: rgba(34, 197, 94, .14);
+  border-color: color-mix(in srgb, var(--ss-accent) 42%, transparent);
+  background: color-mix(in srgb, var(--ss-accent) 14%, transparent);
   color: #b9f5d2;
 }
 
@@ -999,11 +1006,11 @@ body {
 #ss-app .ss-btn--approve {
   gap: 15u;
   padding: 0 16u 0 28u;
-  border: 1px solid rgba(110, 231, 160, .38);
-  background: linear-gradient(100deg, #24bb63 0%, #19a556 42%, #128c49 100%);
+  border: 1px solid color-mix(in srgb, var(--ss-accent-light) 38%, transparent);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--ss-accent-deep) 85%, white) 0%, var(--ss-accent-deep) 42%, color-mix(in srgb, var(--ss-accent-deep) 85%, black) 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, .14),
-    0 6u 16u -8u rgba(34, 197, 94, .6);
+    0 6u 16u -8u color-mix(in srgb, var(--ss-accent) 60%, transparent);
 }
 
 #ss-app .ss-btn--reject {
@@ -1024,8 +1031,8 @@ body {
   gap: 12u;
   height: 48u;
   padding: 0 20u 0 16u;
-  border: 1px solid rgba(110, 231, 168, .42);
-  background: rgba(34, 197, 94, .1);
+  border: 1px solid color-mix(in srgb, var(--ss-accent-light) 42%, transparent);
+  background: color-mix(in srgb, var(--ss-accent) 10%, transparent);
   font-size: 18u;
   font-weight: 500;
 }
@@ -1033,7 +1040,7 @@ body {
 .ss-btn--ghost svg {
   width: 21u;
   height: 21u;
-  color: #6ee7a8;
+  color: var(--ss-accent-light);
 }
 
 #ss-app .ss-btn:hover:not(:disabled) {
@@ -1045,7 +1052,7 @@ body {
 }
 
 #ss-app .ss-btn:focus-visible {
-  outline: 2px solid #86efac;
+  outline: 2px solid var(--ss-accent-light);
   outline-offset: 3px;
 }
 
@@ -1068,7 +1075,7 @@ body {
   width: 9u;
   height: 9u;
   border-radius: 50%;
-  background: #86e0b0;
+  background: var(--ss-accent-light);
   animation: ss-blink 1.2s ease-in-out infinite;
 }
 
@@ -1137,7 +1144,7 @@ body {
   box-shadow: none !important;
   color: #fff !important;
   -webkit-text-fill-color: #fff;
-  caret-color: #6ee7a8;
+  caret-color: var(--ss-accent-light);
   font: 400 20u/28u var(--ss-font) !important;
   resize: none !important;
   scrollbar-width: none;
@@ -1157,8 +1164,8 @@ body {
 
 #ss-app #ss-message textarea:focus,
 #ss-app #ss-message input:focus {
-  border-color: #3fbf7c !important;
-  box-shadow: 0 0 0 3u rgba(52, 211, 153, .16) !important;
+  border-color: var(--ss-accent) !important;
+  box-shadow: 0 0 0 3u color-mix(in srgb, var(--ss-accent) 16%, transparent) !important;
 }
 
 #ss-app #ss-send {
@@ -1205,7 +1212,7 @@ body {
 }
 
 #ss-app #ss-send:focus-visible {
-  outline: 2px solid #86efac;
+  outline: 2px solid var(--ss-accent-light);
   outline-offset: 3px;
 }
 
@@ -1352,7 +1359,7 @@ body {
   border: 1px solid #44594f;
   border-radius: 99px;
   background: transparent;
-  color: #9cf0c4;
+  color: var(--ss-accent-light);
   font: 600 14u/1 var(--ss-font);
   letter-spacing: .4u;
   text-transform: none;
@@ -1362,8 +1369,8 @@ body {
 
 #ss-app .ss-field__random:hover,
 #ss-app .ss-field__random:focus-visible {
-  border-color: #3fbf7c;
-  background: rgba(52, 211, 153, .12);
+  border-color: var(--ss-accent);
+  background: color-mix(in srgb, var(--ss-accent) 12%, transparent);
   color: #fff;
   outline: none;
 }
@@ -1401,8 +1408,8 @@ body {
 }
 
 #ss-app .ss-input:focus {
-  border-color: #3fbf7c;
-  box-shadow: 0 0 0 3u rgba(52, 211, 153, .16);
+  border-color: var(--ss-accent);
+  box-shadow: 0 0 0 3u color-mix(in srgb, var(--ss-accent) 16%, transparent);
 }
 
 #ss-app .ss-range {
@@ -1425,14 +1432,14 @@ body {
 .ss-range::-webkit-slider-runnable-track {
   height: 8u;
   border-radius: 99px;
-  background: linear-gradient(90deg, #22c55e 0, #22c55e var(--ss-fill), #1b3a2b var(--ss-fill), #1b3a2b 100%);
+  background: linear-gradient(90deg, var(--ss-accent) 0, var(--ss-accent) var(--ss-fill), #1b3a2b var(--ss-fill), #1b3a2b 100%);
 }
 
 .ss-range::-webkit-slider-thumb {
   width: 26u;
   height: 26u;
   margin-top: -9u;
-  border: 3u solid #22c55e;
+  border: 3u solid var(--ss-accent);
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 2u 8u rgba(0, 0, 0, .5);
@@ -1449,13 +1456,13 @@ body {
 .ss-range::-moz-range-progress {
   height: 8u;
   border-radius: 99px;
-  background: #22c55e;
+  background: var(--ss-accent);
 }
 
 .ss-range::-moz-range-thumb {
   width: 20u;
   height: 20u;
-  border: 3u solid #22c55e;
+  border: 3u solid var(--ss-accent);
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 2u 8u rgba(0, 0, 0, .5);
@@ -1518,13 +1525,13 @@ body {
 }
 
 #ss-app .ss-card:hover {
-  border-color: #3fbf7c;
-  box-shadow: 0 12u 24u -14u rgba(52, 211, 153, .65);
+  border-color: var(--ss-accent);
+  box-shadow: 0 12u 24u -14u color-mix(in srgb, var(--ss-accent) 65%, transparent);
   transform: translateY(-2u);
 }
 
 #ss-app .ss-card:focus-visible {
-  outline: 2px solid #86efac;
+  outline: 2px solid var(--ss-accent-light);
   outline-offset: 2px;
 }
 
@@ -1532,7 +1539,7 @@ body {
   width: 40u;
   height: 40u;
   margin-bottom: 8u;
-  color: #6ee7a8;
+  color: var(--ss-accent-light);
 }
 
 .ss-card__icon svg {
@@ -1590,7 +1597,7 @@ body {
   width: 34u;
   height: 34u;
   border-radius: 50%;
-  background: linear-gradient(135deg, #4ade80, #16a34a);
+  background: linear-gradient(135deg, var(--ss-accent-light), var(--ss-accent));
   color: #052e19;
   font: 700 17u/1 var(--ss-font);
 }
@@ -1889,7 +1896,7 @@ body {
   justify-content: center;
   width: 64u;
   height: 70u;
-  border: 1px solid rgba(110, 231, 168, .3);
+  border: 1px solid color-mix(in srgb, var(--ss-accent-light) 30%, transparent);
   border-radius: 12u;
   background: linear-gradient(180deg, #17803f 0%, #0c5a2f 100%);
   color: #fff;
@@ -1927,7 +1934,7 @@ body {
 
 .ss-fixture__teams i {
   margin: 0 3u;
-  color: #86e0b0;
+  color: var(--ss-accent-light);
   font-size: .8em;
   font-style: normal;
   font-weight: 500;
@@ -1952,21 +1959,21 @@ body {
   flex: none;
   width: 16u;
   height: 16u;
-  color: #4ade80;
+  color: var(--ss-accent-light);
 }
 
 #ss-app .ss-fixture__venue a {
   overflow: hidden;
   color: #d6e4dc !important;
   text-decoration: underline;
-  text-decoration-color: rgba(110, 231, 168, .45);
+  text-decoration-color: color-mix(in srgb, var(--ss-accent-light) 45%, transparent);
   text-underline-offset: 3u;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 #ss-app .ss-fixture__venue a:hover {
-  color: #b4f5d2 !important;
+  color: var(--ss-accent-pale) !important;
 }
 
 #ss-app .ss-fixture__plan {
@@ -2021,7 +2028,7 @@ body {
   padding: 14u 16u;
   border: 1px solid rgba(160, 210, 185, .25);
   border-radius: 14u;
-  background: rgba(34, 197, 94, .08);
+  background: color-mix(in srgb, var(--ss-accent) 8%, transparent);
 }
 
 #ss-app .ss-pdf__text {

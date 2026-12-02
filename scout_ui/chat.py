@@ -40,6 +40,7 @@ _CODE = re.compile(r"`([^`\n]+)`")
 _LINK = re.compile(r"\[([^\]\n]+)\]\((\S+?)\)")
 _BARE_URL = re.compile(r"(?<![\w/=\"'])https?://[^\s<>\"']+", re.IGNORECASE)
 _SAFE_URL = re.compile(r"^https?://", re.IGNORECASE)
+_HEX_COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
 _STASH = re.compile("\x00(\\d+)\x00")
 _TABLE_ROW = re.compile(r"^\s*\|.*\|\s*$")
 _TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
@@ -461,6 +462,7 @@ def render_chat(
     status: str = "",
     fresh: int = 1,
     avatar_url: str = "",
+    theme: str = "",
 ) -> str:
     """Render the conversation.
 
@@ -472,6 +474,8 @@ def render_chat(
     status     short status line for screen readers.
     fresh      how many trailing messages fade in (the rest stay still).
     avatar_url the visitor's club crest (already checked against trusted hosts).
+    theme      "accent light pale deep" hex colours of the visitor's team
+               (scout_ui/theme.py), or "" for the default green.
     """
     messages = list(messages or [])
     last_bot = last_assistant_index(messages)
@@ -508,7 +512,10 @@ def render_chat(
         rows.append(_NEW_SESSION)
     if status:
         rows.append(f'<p class="ss-sr-only" role="status">{html.escape(status)}</p>')
-    return f'<div class="ss-chatlog ss-root">{"".join(rows)}</div>'
+    shades = theme.split()
+    theme_attr = (f' data-ss-theme="{html.escape(" ".join(shades), quote=True)}"'
+                  if len(shades) == 4 and all(_HEX_COLOUR.match(c) for c in shades) else "")
+    return f'<div class="ss-chatlog ss-root"{theme_attr}>{"".join(rows)}</div>'
 
 
 def render_online(state: str = "checking", detail: str = "") -> str:

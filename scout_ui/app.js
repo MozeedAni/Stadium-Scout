@@ -214,17 +214,40 @@ if (!window.stadiumScoutReady) {
 
   /* ---- 3. keep the newest message in view ----------------------------- */
 
+  // Team colours: the chat carries the supported team's accent shades
+  // (data-ss-theme="accent light pale deep"); without them the app is green.
+  const THEME_VARS = ["--ss-accent", "--ss-accent-light", "--ss-accent-pale", "--ss-accent-deep"];
+  let appliedTheme = null;
+  const applyTheme = () => {
+    const app = document.getElementById("ss-app");
+    if (!app) return;
+    const log = document.querySelector("#ss-chat [data-ss-theme]");
+    const shades = log ? String(log.dataset.ssTheme || "").split(" ") : [];
+    const valid = shades.length === 4 && shades.every((c) => /^#[0-9a-f]{6}$/i.test(c));
+    const theme = valid ? shades.join(" ") : "";
+    if (theme === appliedTheme) return;
+    appliedTheme = theme;
+    THEME_VARS.forEach((name, index) => {
+      if (valid) app.style.setProperty(name, shades[index]);
+      else app.style.removeProperty(name);
+    });
+  };
+
   new MutationObserver((mutations) => {
     const touchedChat = mutations.some((mutation) => {
       const node = mutation.target;
       return node instanceof Element && node.closest("#ss-chat");
     });
-    if (touchedChat) scrollChat("smooth");
+    if (touchedChat) {
+      scrollChat("smooth");
+      applyTheme();
+    }
   }).observe(document.body, { childList: true, subtree: true });
 
   /* ---- start ---------------------------------------------------------- */
 
   const range = document.getElementById("ss-plan-radius");
   if (range) paintRange(range);
+  applyTheme();
   showView("discover");
 }

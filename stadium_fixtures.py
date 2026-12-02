@@ -843,6 +843,20 @@ def team_badge(name: str) -> str:
     return safe_badge_url(((found or {}).get("team") or {}).get("logo") or "")
 
 
+def team_colours(name: str) -> List[str]:
+    """TheSportsDB's colours for a team (strColour1-3, as given: may be blank
+    or lack the "#"; scout_ui/theme.py checks them). [] if TheSportsDB doesn't
+    know the team. Uses the same cached team record as team_badge(), so it
+    makes no extra request. Never raises."""
+    if not (name or "").strip():
+        return []
+    try:
+        team = sportsdb.find_team(name)
+    except Exception:
+        return []
+    return [str(team.get(f"strColour{n}") or "") for n in (1, 2, 3)]
+
+
 def lookup_schedule(request: Dict[str, str]) -> Dict[str, Any]:
     """match_schedule.lookup, with API-Football as the backup when TheSportsDB
     can't find the team. Never raises."""

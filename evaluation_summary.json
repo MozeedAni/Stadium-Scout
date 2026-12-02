@@ -1,9 +1,9 @@
 {
     "application": "Stadium Scout",
-    "evaluation_date": "2026-12-02T10:26:29.965982",
-    "test_cases": 46,
+    "evaluation_date": "2026-12-02T10:43:19.834122",
+    "test_cases": 48,
     "runs_per_test": 3,
-    "total_runs": 138,
+    "total_runs": 144,
     "pass_at_1": 1.0,
     "pass_power_k": 1.0,
     "pass_at_k": 1.0,
@@ -1112,6 +1112,54 @@
             "run": 3,
             "passed": true,
             "details": "{'links': [1, 1, 1, 0], 'row': '| 6:00 PM | Drinks at The Express Tavern | 56 Kew Bridge Rd \u00b7 [Directions](https://www.google.com/maps/dir/?api=1&origin=Dear+Coco+Coffee%2C+2+Lionel+Rd+S%2C+Lo'}"
+        },
+        {
+            "test_id": 47,
+            "test_name": "Team colour theme",
+            "category": "Normal",
+            "run": 1,
+            "passed": true,
+            "details": "{'spurs': '#617ddd #98aae9 #c0cbf1 #132257', 'unknown': '', 'readable': True}"
+        },
+        {
+            "test_id": 47,
+            "test_name": "Team colour theme",
+            "category": "Normal",
+            "run": 2,
+            "passed": true,
+            "details": "{'spurs': '#617ddd #98aae9 #c0cbf1 #132257', 'unknown': '', 'readable': True}"
+        },
+        {
+            "test_id": 47,
+            "test_name": "Team colour theme",
+            "category": "Normal",
+            "run": 3,
+            "passed": true,
+            "details": "{'spurs': '#617ddd #98aae9 #c0cbf1 #132257', 'unknown': '', 'readable': True}"
+        },
+        {
+            "test_id": 48,
+            "test_name": "TheSportsDB colours for other teams",
+            "category": "Edge case",
+            "run": 1,
+            "passed": true,
+            "details": "{'boca': '#3986e5 #7eb0ee #b0cff5 #103f79', 'bad': '', 'asked': ['Boca Juniors', 'Bad Data FC', 'Nowhere Town']}"
+        },
+        {
+            "test_id": 48,
+            "test_name": "TheSportsDB colours for other teams",
+            "category": "Edge case",
+            "run": 2,
+            "passed": true,
+            "details": "{'boca': '#3986e5 #7eb0ee #b0cff5 #103f79', 'bad': '', 'asked': ['Boca Juniors', 'Bad Data FC', 'Nowhere Town']}"
+        },
+        {
+            "test_id": 48,
+            "test_name": "TheSportsDB colours for other teams",
+            "category": "Edge case",
+            "run": 3,
+            "passed": true,
+            "details": "{'boca': '#3986e5 #7eb0ee #b0cff5 #103f79', 'bad': '', 'asked': ['Boca Juniors', 'Bad Data FC', 'Nowhere Town']}"
         }
     ]
 }

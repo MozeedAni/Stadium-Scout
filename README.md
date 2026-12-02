@@ -72,6 +72,19 @@ previous stop (`directions.py`). These are plain Google Maps URLs built from
 the names and addresses the app already has, so they make no API request and
 cost nothing; Google Maps shows the route and travel time when opened.
 
+## Team colours
+
+When the visitor names a team from the Premier League, La Liga, Serie A or
+Bundesliga, the app's accents (buttons, links, slider, borders) switch from
+green to that club's colours (`scout_ui/clubs.py`, `scout_ui/theme.py`).
+Colours come only from that list, never from the visitor's text, and are
+checked for contrast on the dark page: near-white, black and grey colours
+give way to the club's other colour (black-and-white clubs get silver), and
+dark colours are lightened. Other teams use TheSportsDB's team colours
+(`strColour1`-`strColour3`, from the same cached team record as the crest, so
+no extra request); only plain 6-digit hex codes are accepted. Teams with no
+usable colours keep the green theme, and a new session goes back to green.
+
 ## Itinerary PDF
 
 After an itinerary is written, the chat offers it as a PDF ("Download PDF").

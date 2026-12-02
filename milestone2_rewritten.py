@@ -231,6 +231,7 @@ def new_session() -> Dict[str, Any]:
         "visitor": None,         # hashed IP address, set by the UI
         "team_badge": "",        # crest of the team the visitor supports (chat avatar)
         "badge_team": "",        # the team that crest belongs to
+        "team_theme": "",        # that team's accent colours ("" = the default green)
     }
 
 
@@ -880,6 +881,9 @@ def on_submit(
         if _simple_name(trip["team"]) != session.get("badge_team"):
             session["team_badge"] = game_check.team_badge(trip["team"])
             session["badge_team"] = _simple_name(trip["team"])
+            # Team colours: clubs.py first, else TheSportsDB's (same cached record as the crest).
+            session["team_theme"] = (ui.team_theme(trip["team"])
+                                     or ui.theme_from_colours(game_check.team_colours(trip["team"])))
 
         # Research is a read-only tool and is called by deterministic Python routing.
         session["tool_calls"] += 1
@@ -1268,6 +1272,7 @@ def chat_html(chatbot, session, status: str = "", **options) -> str:
         exhausted=session_exhausted(session),
         status=status,
         avatar_url=game_check.safe_badge_url(session.get("team_badge") or ""),
+        theme=session.get("team_theme") or "",
         **options,
     )
 
