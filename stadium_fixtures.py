@@ -463,7 +463,11 @@ def check_with_sportsdb(stadium: str, visit_date: str, venue: Optional[Dict[str,
             game = _from_sportsdb(raw, tz_name or local_timezone(raw.get("country") or ""))
             if _local_date(game, raw.get("date") or "") != visit_date:
                 continue
-            at_venue = _same_venue({"name": game["venue"], "city": game["city"]}, venue, stadium)
+            # Match the listed name or any alternate (sponsor) name for the ground.
+            names = [game["venue"]] + [
+                n.strip() for n in (raw.get("venue_alternate") or "").split(",") if n.strip()]
+            at_venue = any(_same_venue({"name": n, "city": game["city"]}, venue, stadium)
+                           for n in names if n)
             if not at_venue and not game["venue"]:
                 # No venue listed: a home game for the stadium's own club counts.
                 at_venue = _simplify(game["home"]) in venue_team_names

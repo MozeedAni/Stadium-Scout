@@ -272,6 +272,7 @@ def _fixture(event: Dict[str, Any], for_team: str = "") -> Dict[str, Any]:
         ),
         "venue": event.get("strVenue") or "",
         "venue_id": str(event.get("idVenue") or ""),
+        "venue_alternate": "",
         "city": event.get("strCity") or "",
         "country": event.get("strCountry") or "",
         "for_team": for_team,
@@ -295,6 +296,9 @@ def _add_venue_details(fixtures: List[Dict[str, Any]]) -> None:
         fixture["city"] = fixture["city"] or (info.get("strLocation") or "").strip()
         fixture["country"] = fixture["country"] or info.get("strCountry") or ""
         fixture["capacity"] = info.get("intCapacity") or ""
+        # Other names for the ground, e.g. "Gtech Community Stadium" for
+        # "Brentford Community Stadium" (sponsor names change).
+        fixture["venue_alternate"] = (info.get("strVenueAlternate") or "").strip()
         fixture["maps_url"] = (
             "https://www.google.com/maps/search/?api=1&query=" + quote_plus(place_text(fixture))
             if fixture["venue"] else ""
